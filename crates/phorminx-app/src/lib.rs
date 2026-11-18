@@ -7,10 +7,12 @@ pub mod feedback_status;
 mod frontend_tests;
 mod history_loader;
 pub mod incremental;
+pub mod integrations;
 pub mod investigation_assistant;
 pub mod investigation_links;
 pub mod investigation_ocr;
 pub mod investigations;
+pub mod launcher_integrations;
 pub mod launcher_investigations;
 pub mod launcher_messaging;
 pub mod message_arrival;
@@ -38,6 +40,8 @@ pub mod setup_center;
 pub mod setup_features;
 pub mod setup_host;
 pub mod tauri_contract;
+#[cfg(feature = "tauri-shell")]
+mod tauri_integrations;
 #[cfg(feature = "tauri-shell")]
 pub mod tauri_investigations;
 #[cfg(feature = "tauri-shell")]

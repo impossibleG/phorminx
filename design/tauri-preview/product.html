@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="action-wizard.css">
   <link rel="stylesheet" href="reinstall.css">
   <link rel="stylesheet" href="keep-awake.css">
+  <link rel="stylesheet" href="integrations.css">
   <link rel="stylesheet" href="meetings.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
@@ -28,6 +29,7 @@
   <script src="messages.js" defer></script>
   <script src="reinstall.js" defer></script>
   <script src="keep-awake.js" defer></script>
+  <script src="integrations.js" defer></script>
   <script src="meeting-plans.js" defer></script>
 </head>
 <body data-shell="product">
@@ -49,6 +51,7 @@
         <span class="side-group" aria-hidden="true">SETTINGS</span>
         <button type="button" data-route="settings">Settings</button>
         <button type="button" data-route="prompts">Prompts</button>
+        <button type="button" data-route="integrations">Integrations</button>
         <button type="button" data-route="models">Models</button>
         <button type="button" data-route="benchmarks">Benchmarks</button>
         <button type="button" data-route="setup">Setup &amp; repair</button>
@@ -187,6 +190,13 @@
           <div id="setup-updates-card" class="setting-card"><small>NEW FEATURES</small><h2>Keep Phorminx current</h2><label class="check-row"><input id="setup-auto-updates" type="checkbox" checked>Keep getting tested new features automatically</label><p>Phorminx checks signed GitHub Releases daily and installs a verified update when Phorminx restarts, or after you have been away for 30 minutes with nothing recording. Turn this off here or later in Settings → Updates.</p><p id="setup-update-note" role="status"></p></div>
           <div class="setting-card inv-ocr-card" data-ocr-card><small>OPTIONAL / INVESTIGATIONS</small><h2>Screenshot text recognition</h2><p data-ocr-message>Checking local text models…</p><div class="inv-ocr-progress" hidden><span></span></div><div class="inv-ocr-actions"><button type="button" data-ocr-install>Download verified models</button><button type="button" data-ocr-remove hidden>Remove</button></div></div>
           <small id="repair-label">INDIVIDUAL REPAIR</small><div class="setup-intro"><strong id="setup-stage">Inspecting this machine</strong><p id="setup-summary">Reading local capabilities…</p></div><div id="setup-list" class="record-list single-list"></div>
+        </section>
+        <section id="integrations" class="page integrations-page" hidden>
+          <div class="page-head"><div><small>LAUNCHER</small><h1>Integrations</h1></div><button id="integrations-refresh" type="button">Check again</button></div>
+          <p class="integrations-intro">Apps on this computer can add their own panel to the launcher, like Messages. An app appears here when it runs. Nothing is added until you pair it and tick its actions, and pressing an action key sends only the action: never your voice or any text. Phorminx talks to apps only on this computer and checks each app's signature before every request.</p>
+          <p id="integrations-message" class="integration-notice" role="status"></p>
+          <p id="integrations-empty" class="setting-hint">No apps have registered yet. Apps that support Phorminx Integrations appear here while they run.</p>
+          <div id="integrations-list" class="integrations-list"></div>
         </section>
         <section id="keep-awake" class="page" hidden>
           <div class="page-head"><div><small>POWER</small><h1>Keep awake</h1></div></div>

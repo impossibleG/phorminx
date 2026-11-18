@@ -15,6 +15,9 @@ use phorminx_app::incremental::{
     BoundaryKind, CHUNK_OVERLAP, IncrementalPlanner, MergeExpectation, SILENCE_PROBE_DURATION,
     merge_overlapping, strip_known_non_speech_annotations,
 };
+use phorminx_app::launcher_integrations::{
+    IntegrationChoice, IntegrationPanel, LauncherIntegrations,
+};
 use phorminx_app::launcher_investigations::{
     InvestigationChoice, InvestigationPanel, InvestigationRequest, LauncherInvestigations,
 };
@@ -480,6 +483,18 @@ fn run() -> Result<()> {
         LauncherInvestigations::launcher_key(&launcher_taken_keys(&[], &launcher_layout));
     hotkey.set_investigations_slot(investigations_key);
     publish_investigation_keys(&hotkey, &launcher_investigations, investigation_panel);
+    // Integrations: apps that registered for a launcher panel. The service
+    // checks them in the background; the launcher only reads its last result.
+    let integrations = phorminx_app::integrations::Service::global(
+        settings_store
+            .path()
+            .parent()
+            .context("settings path has no parent directory")?,
+    );
+    integrations.start_background_refresh();
+    let mut launcher_integrations = LauncherIntegrations::default();
+    let mut integration_panel = IntegrationPanel::List;
+    hotkey.set_integration_slots(&[]);
     // A launcher voice note waiting for its dictation to start.
     let mut routed_voice: Option<i64> = None;
     let mut launcher_recording = false;
@@ -800,6 +815,15 @@ fn run() -> Result<()> {
                         &launcher_investigations,
                         investigation_panel,
                     );
+                    let mut integration_taken = launcher_taken_keys(&action_keys, &launcher_layout);
+                    integration_taken.extend(investigations_key);
+                    launcher_integrations = LauncherIntegrations::layout(
+                        integrations.launcher_apps(),
+                        &integration_taken,
+                    );
+                    hotkey.set_integration_slots(&launcher_integrations.hook_slots());
+                    // Fresh results for the next opening; never waited on here.
+                    integrations.refresh_async();
                     overlay.set_launcher_contacts(None)?;
                     overlay.set_launcher_actions(
                         launcher_action_configs
@@ -807,6 +831,7 @@ fn run() -> Result<()> {
                             .filter_map(|a| a.launcher_slot.map(|slot| (slot, a.name.clone())))
                             .chain(launcher_layout.main_rows())
                             .chain(investigations_key.map(|key| (key, "Investigations".to_owned())))
+                            .chain(launcher_integrations.main_rows())
                             .collect(),
                     )?;
                     // The hook already armed selection atomically. Reopening it
@@ -939,6 +964,60 @@ fn run() -> Result<()> {
                     }
                     _ => Err(RecvTimeoutError::Timeout),
                 }
+            }
+            Ok(HoldEvent::LauncherIntegrationPanel(slot)) => {
+                // The hook keeps the launcher open as this integration's panel.
+                match launcher_integrations.first_panel(slot) {
+                    Some(panel) => {
+                        integration_panel = panel;
+                        show_integration_panel(&hotkey, &overlay, &launcher_integrations, panel)?;
+                        overlay.set(launcher_overlay_status(&settings))?;
+                    }
+                    None => {
+                        hotkey.set_launcher_open(false)?;
+                        launcher_open = false;
+                        overlay.set(OverlayStatus::Hidden)?;
+                        overlay.set_launcher_panel(None)?;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout)
+            }
+            Ok(HoldEvent::LauncherIntegration { key, panel_open }) => {
+                match launcher_integrations.choice(integration_panel, key) {
+                    Some(IntegrationChoice::OpenApp(index)) if panel_open => {
+                        integration_panel = IntegrationPanel::App(index);
+                        show_integration_panel(
+                            &hotkey,
+                            &overlay,
+                            &launcher_integrations,
+                            integration_panel,
+                        )?;
+                    }
+                    choice => {
+                        hotkey.set_launcher_open(false)?;
+                        launcher_open = false;
+                        overlay.set(OverlayStatus::Hidden)?;
+                        overlay.set_launcher_panel(None)?;
+                        if let Some(IntegrationChoice::Trigger {
+                            app_id,
+                            app_name,
+                            action_id,
+                        }) = choice
+                        {
+                            let request = ProductShellControl::IntegrationTrigger {
+                                app_id,
+                                app_name,
+                                action_id,
+                            };
+                            match product_shell.as_ref() {
+                                Some(shell) => shell.send(request).map_err(anyhow::Error::msg)?,
+                                // No main window: run it anyway, without a toast.
+                                None => run_integration_trigger_quietly(request),
+                            }
+                        }
+                    }
+                }
+                Err(RecvTimeoutError::Timeout)
             }
             Ok(action @ (HoldEvent::LauncherMeetings | HoldEvent::LauncherAction(_))) => {
                 hotkey.set_launcher_open(false)?;
@@ -1119,6 +1198,8 @@ fn run() -> Result<()> {
                 | HoldEvent::LauncherContact(_)
                 | HoldEvent::LauncherInvestigations
                 | HoldEvent::LauncherInvestigation { .. }
+                | HoldEvent::LauncherIntegrationPanel(_)
+                | HoldEvent::LauncherIntegration { .. }
                 | HoldEvent::LauncherDismissed,
             ) => unreachable!("launcher events are normalized above"),
             Err(RecvTimeoutError::Disconnected) => {
@@ -2221,6 +2302,43 @@ fn show_investigation_panel(
         rows: launcher.rows(panel),
     }))?;
     Ok(())
+}
+
+/// Tells the hook which keys the integration panel answers to, then shows it.
+fn show_integration_panel(
+    hotkey: &GlobalHoldHotkey,
+    overlay: &StatusOverlay,
+    launcher: &LauncherIntegrations,
+    panel: IntegrationPanel,
+) -> Result<()> {
+    let (keys, stay_open) = launcher.keys(panel);
+    hotkey.set_integration_panel_keys(&keys, &stay_open);
+    overlay.set_launcher_panel(Some(phorminx_windows::LauncherPanel {
+        title: launcher.title(panel),
+        hint: launcher.hint(panel).to_owned(),
+        rows: launcher.rows(panel),
+    }))?;
+    Ok(())
+}
+
+/// Runs an integration action off the event loop when no shell can show
+/// its outcome.
+fn run_integration_trigger_quietly(request: ProductShellControl) {
+    let ProductShellControl::IntegrationTrigger {
+        app_id, action_id, ..
+    } = request
+    else {
+        return;
+    };
+    let _ = thread::Builder::new()
+        .name("phorminx-integration-trigger".into())
+        .spawn(move || {
+            if let Some(service) = phorminx_app::integrations::Service::try_global()
+                && let Err(error) = service.trigger(&app_id, &action_id)
+            {
+                eprintln!("integration_trigger app={app_id} failed: {error}");
+            }
+        });
 }
 
 fn launcher_overlay_status(settings: &Settings) -> OverlayStatus {

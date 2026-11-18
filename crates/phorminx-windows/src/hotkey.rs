@@ -25,6 +25,14 @@ static INVESTIGATIONS_SLOT: AtomicU8 = AtomicU8::new(0);
 /// Investigations panel keys: bits 0-9 are keys that do something, bits 16-25
 /// keys that keep the panel open (picking an investigation, Switch).
 static INVESTIGATION_KEYS: AtomicU32 = AtomicU32::new(0);
+/// Integrations: bits 3-9 are main-panel keys that open an integration panel.
+static INTEGRATION_SLOTS: AtomicU32 = AtomicU32::new(0);
+/// The panel mask (same layout as INVESTIGATION_KEYS) each integration key
+/// opens, so a fast key after it is judged before the app catches up.
+static INTEGRATION_SLOT_KEYS: [AtomicU32; 10] = [const { AtomicU32::new(0) }; 10];
+/// The mask of the integration panel showing now. A key that leads to another
+/// panel clears it until the app publishes that panel's keys.
+static INTEGRATION_KEYS: AtomicU32 = AtomicU32::new(0);
 const WM_COMMAND: u32 = WM_APP + 1;
 const WM_CHOOSE: u32 = WM_APP + 2;
 const WM_STOP: u32 = WM_APP + 3;
@@ -54,6 +62,15 @@ pub enum HoldEvent {
     /// A key (0-9) in the investigations panel. `panel_open` says whether the
     /// hook kept the panel open for it.
     LauncherInvestigation {
+        key: u8,
+        panel_open: bool,
+    },
+    /// A key that opens an integration panel was chosen; the launcher stays
+    /// open as that panel.
+    LauncherIntegrationPanel(u8),
+    /// A key (0-9) in an integration panel. `panel_open` says whether the
+    /// hook kept the panel open for it.
+    LauncherIntegration {
         key: u8,
         panel_open: bool,
     },
@@ -158,6 +175,16 @@ impl GlobalHoldHotkey {
     pub fn set_investigation_panel_keys(&self, keys: &[u8], stay_open: &[u8]) {
         INVESTIGATION_KEYS.store(investigation_key_mask(keys, stay_open), Ordering::Release);
     }
+    /// Main-panel keys (3-9) that open an integration panel, each with the
+    /// keys that panel answers to and those that keep it open.
+    pub fn set_integration_slots(&self, slots: &[(u8, Vec<u8>, Vec<u8>)]) {
+        publish_integration_slots(slots);
+    }
+    /// Keys the integration panel showing now answers to. Published before
+    /// the panel shows.
+    pub fn set_integration_panel_keys(&self, keys: &[u8], stay_open: &[u8]) {
+        INTEGRATION_KEYS.store(investigation_key_mask(keys, stay_open), Ordering::Release);
+    }
     fn command(&self, command: Command) -> Result<(), HotkeyError> {
         self.commands
             .send(command)
@@ -210,6 +237,19 @@ fn investigation_key_mask(keys: &[u8], stay_open: &[u8]) -> u32 {
             .fold(0u32, |mask, key| mask | 1 << key)
     };
     bits(keys) | (bits(stay_open) & bits(keys)) << 16
+}
+fn publish_integration_slots(slots: &[(u8, Vec<u8>, Vec<u8>)]) {
+    let mut mask = 0u32;
+    for (slot, cell) in INTEGRATION_SLOT_KEYS.iter().enumerate() {
+        match slots.iter().find(|(key, _, _)| usize::from(*key) == slot) {
+            Some((key, keys, stay)) if (3..=9).contains(key) => {
+                mask |= 1 << key;
+                cell.store(investigation_key_mask(keys, stay), Ordering::Release);
+            }
+            _ => cell.store(0, Ordering::Release),
+        }
+    }
+    INTEGRATION_SLOTS.store(mask, Ordering::Release);
 }
 fn publish_activation_keys(bindings: ShortcutBindings) {
     ACTIVATION_KEYS.store(
@@ -269,6 +309,17 @@ impl HookState {
             KeyAction::InvestigationKey(key) => {
                 self.launcher_target = None;
                 HoldEvent::LauncherInvestigation {
+                    key,
+                    panel_open: self.keyboard.launcher_open,
+                }
+            }
+            KeyAction::IntegrationPanel(slot) => {
+                self.launcher_target = None;
+                HoldEvent::LauncherIntegrationPanel(slot)
+            }
+            KeyAction::IntegrationKey(key) => {
+                self.launcher_target = None;
+                HoldEvent::LauncherIntegration {
                     key,
                     panel_open: self.keyboard.launcher_open,
                 }
@@ -355,6 +406,7 @@ unsafe fn install_and_run(
                     .is_none_or(|target| target.is_current());
                 state.keyboard.messaging_slot = MESSAGING_SLOT.load(Ordering::Acquire);
                 state.keyboard.load_investigation_keys();
+                state.keyboard.load_integration_keys();
                 let choice = match message.wParam.0 {
                     1..=9 if state.keyboard.contacts_mode => {
                         KeyAction::Contact(message.wParam.0 as u8)
@@ -367,6 +419,13 @@ unsafe fn install_and_run(
                         KeyAction::InvestigationKey(key as u8)
                     }
                     _ if state.keyboard.investigations_mode => return,
+                    key @ 0..=9
+                        if state.keyboard.integrations_mode
+                            && state.keyboard.integration_key_valid(key as u8) =>
+                    {
+                        KeyAction::IntegrationKey(key as u8)
+                    }
+                    _ if state.keyboard.integrations_mode => return,
                     0 => KeyAction::Action(0),
                     1 => KeyAction::Choose,
                     2 => KeyAction::Meetings,
@@ -397,6 +456,7 @@ unsafe extern "system" fn keyboard_callback(code: i32, wparam: WPARAM, lparam: L
                 state.keyboard.suspended = CAPTURE_SUSPENDED.load(Ordering::Acquire);
                 state.keyboard.messaging_slot = MESSAGING_SLOT.load(Ordering::Acquire);
                 state.keyboard.load_investigation_keys();
+                state.keyboard.load_integration_keys();
                 if state.keyboard.suspended {
                     state.keyboard.close_launcher();
                 }
@@ -435,6 +495,8 @@ enum KeyAction {
     Contact(u8),
     Investigations,
     InvestigationKey(u8),
+    IntegrationPanel(u8),
+    IntegrationKey(u8),
     Dismiss,
 }
 struct KeyboardState {
@@ -451,6 +513,9 @@ struct KeyboardState {
     investigations_mode: bool,
     investigations_slot: u8,
     investigation_keys: u32,
+    integrations_mode: bool,
+    integration_slots: u32,
+    integration_keys: u32,
 }
 impl KeyboardState {
     fn new(bindings: ShortcutBindings) -> Self {
@@ -468,6 +533,9 @@ impl KeyboardState {
             investigations_mode: false,
             investigations_slot: 0,
             investigation_keys: 0,
+            integrations_mode: false,
+            integration_slots: 0,
+            integration_keys: 0,
         }
     }
     fn close_launcher(&mut self) {
@@ -475,6 +543,24 @@ impl KeyboardState {
         self.pending_choice = None;
         self.contacts_mode = false;
         self.investigations_mode = false;
+        self.integrations_mode = false;
+    }
+    fn load_integration_keys(&mut self) {
+        self.integration_slots = INTEGRATION_SLOTS.load(Ordering::Acquire);
+        self.integration_keys = INTEGRATION_KEYS.load(Ordering::Acquire);
+    }
+    fn integration_key_valid(&self, key: u8) -> bool {
+        key <= 9 && self.integration_keys & 1 << key != 0
+    }
+    fn integration_key_stays(&self, key: u8) -> bool {
+        key <= 9 && self.integration_keys & 1 << (key + 16) != 0
+    }
+    fn is_integration_slot(&self, slot: u8) -> bool {
+        (3..=9).contains(&slot) && self.integration_slots & 1 << slot != 0
+    }
+    fn set_integration_keys(&mut self, mask: u32) {
+        self.integration_keys = mask;
+        INTEGRATION_KEYS.store(mask, Ordering::Release);
     }
     fn load_investigation_keys(&mut self) {
         self.investigations_slot = INVESTIGATIONS_SLOT.load(Ordering::Acquire);
@@ -489,7 +575,7 @@ impl KeyboardState {
     /// The messaging and investigations keys turn the open launcher into
     /// their panel instead of closing it.
     fn panel_choice(&self, choice: KeyAction) -> KeyAction {
-        let in_panel = self.contacts_mode || self.investigations_mode;
+        let in_panel = self.contacts_mode || self.investigations_mode || self.integrations_mode;
         match choice {
             KeyAction::Action(slot) if !in_panel && slot != 0 && slot == self.messaging_slot => {
                 KeyAction::Contacts
@@ -498,6 +584,9 @@ impl KeyboardState {
                 if !in_panel && slot != 0 && slot == self.investigations_slot =>
             {
                 KeyAction::Investigations
+            }
+            KeyAction::Action(slot) if !in_panel && self.is_integration_slot(slot) => {
+                KeyAction::IntegrationPanel(slot)
             }
             other => other,
         }
@@ -516,6 +605,20 @@ impl KeyboardState {
             }
             KeyAction::InvestigationKey(key) if self.investigation_key_stays(key) => {
                 self.pending_choice = None;
+            }
+            KeyAction::IntegrationPanel(slot) => {
+                self.pending_choice = None;
+                self.integrations_mode = true;
+                let mask = INTEGRATION_SLOT_KEYS
+                    .get(usize::from(slot))
+                    .map_or(0, |cell| cell.load(Ordering::Acquire));
+                self.set_integration_keys(mask);
+            }
+            KeyAction::IntegrationKey(key) if self.integration_key_stays(key) => {
+                self.pending_choice = None;
+                // The next panel's keys arrive from the app; until then every
+                // digit is swallowed rather than guessed.
+                self.set_integration_keys(0);
             }
             _ => {
                 self.close_launcher();
@@ -613,6 +716,31 @@ impl KeyboardState {
                 return (true, None);
             }
             let choice = KeyAction::InvestigationKey(digit);
+            if modifiers != 0 {
+                self.pending_choice = Some(choice);
+                return (true, None);
+            }
+            self.finish_choice(choice);
+            return (true, Some(choice));
+        }
+        if self.launcher_open
+            && self.integrations_mode
+            && matches!(key, 0x30..=0x39 | 0x60..=0x69 | 0x0d | 0x1b)
+        {
+            self.consumed[index] = true;
+            let digit = match key {
+                0x1b => {
+                    self.close_launcher();
+                    return (true, Some(KeyAction::Dismiss));
+                }
+                0x30..=0x39 => (key - 0x30) as u8,
+                0x60..=0x69 => (key - 0x60) as u8,
+                _ => return (true, None),
+            };
+            if !self.integration_key_valid(digit) {
+                return (true, None);
+            }
+            let choice = KeyAction::IntegrationKey(digit);
             if modifiers != 0 {
                 self.pending_choice = Some(choice);
                 return (true, None);
@@ -1125,5 +1253,112 @@ mod tests {
         let mut state = investigations_state(&[1], &[]);
         state.messaging_slot = 3;
         assert_eq!(state.input(0x34, true), (true, Some(KeyAction::Action(4))));
+    }
+
+    /// Integrations publish through statics; one test owns them so parallel
+    /// tests never see each other's panels.
+    #[test]
+    fn integration_panels_open_trigger_and_never_leak_keys() {
+        // Key 5 opens an app panel with two actions; key 6 the shared list
+        // of two apps, whose picks keep the panel open.
+        publish_integration_slots(&[(5, vec![1, 2], vec![]), (6, vec![1, 2], vec![1, 2])]);
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_integration_keys();
+        assert_eq!(
+            state.input(0x35, true),
+            (true, Some(KeyAction::IntegrationPanel(5)))
+        );
+        assert!(state.launcher_open && state.integrations_mode);
+        state.input(0x35, false);
+        // Unused digits and Enter are swallowed; 1 and 2 never start dictation
+        // or meetings here.
+        assert_eq!(state.input(0x33, true), (true, None));
+        state.input(0x33, false);
+        assert_eq!(state.input(0x0d, true), (true, None));
+        state.input(0x0d, false);
+        assert_eq!(
+            state.input(0x32, true),
+            (true, Some(KeyAction::IntegrationKey(2)))
+        );
+        assert!(!state.launcher_open && !state.integrations_mode && !state.busy);
+        state.input(0x32, false);
+
+        // The list: picking an app keeps the panel and swallows digits until
+        // the app publishes that panel's keys.
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_integration_keys();
+        assert_eq!(
+            state.input(0x66, true),
+            (true, Some(KeyAction::IntegrationPanel(6)))
+        );
+        state.input(0x66, false);
+        assert_eq!(
+            state.input(0x31, true),
+            (true, Some(KeyAction::IntegrationKey(1)))
+        );
+        assert!(state.launcher_open && state.integrations_mode);
+        state.input(0x31, false);
+        assert_eq!(state.input(0x31, true), (true, None));
+        state.input(0x31, false);
+        GlobalHoldHotkeyTestHook::panel_keys(&[1, 2, 3], &[]);
+        state.load_integration_keys();
+        assert_eq!(
+            state.input(0x33, true),
+            (true, Some(KeyAction::IntegrationKey(3)))
+        );
+        assert!(!state.launcher_open);
+
+        // Escape closes; reopening starts on the main panel.
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_integration_keys();
+        state.input(0x35, true);
+        state.input(0x35, false);
+        assert_eq!(state.input(0x1b, true), (true, Some(KeyAction::Dismiss)));
+        assert!(!state.launcher_open && !state.integrations_mode);
+
+        // Clicks follow the same rules.
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_integration_keys();
+        assert_eq!(
+            state.click_choice(true, KeyAction::Action(5)),
+            Some(KeyAction::IntegrationPanel(5))
+        );
+        assert_eq!(
+            state.click_choice(true, KeyAction::IntegrationKey(1)),
+            Some(KeyAction::IntegrationKey(1))
+        );
+        assert!(!state.launcher_open);
+
+        // Other keys keep their meaning, and other panels win their own keys.
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.messaging_slot = 3;
+        state.load_integration_keys();
+        assert_eq!(state.input(0x34, true), (true, Some(KeyAction::Action(4))));
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.messaging_slot = 3;
+        state.load_integration_keys();
+        assert_eq!(state.input(0x33, true), (true, Some(KeyAction::Contacts)));
+        state.input(0x33, false);
+        assert_eq!(state.input(0x35, true), (true, Some(KeyAction::Contact(5))));
+
+        // Clearing the slots turns 5 back into a plain action key.
+        publish_integration_slots(&[]);
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_integration_keys();
+        assert_eq!(state.input(0x35, true), (true, Some(KeyAction::Action(5))));
+    }
+
+    struct GlobalHoldHotkeyTestHook;
+    impl GlobalHoldHotkeyTestHook {
+        fn panel_keys(keys: &[u8], stay: &[u8]) {
+            INTEGRATION_KEYS.store(investigation_key_mask(keys, stay), Ordering::Release);
+        }
     }
 }

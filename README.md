@@ -204,6 +204,7 @@ covers the PowerShell starter bundle, model choices and meeting audio tips.
 - [Investigations and local OCR](docs/ADR-018-INVESTIGATIONS-AND-LOCAL-OCR.md)
 - [Peer-to-peer messaging](docs/ADR-018-P2P-MESSAGING.md)
 - [Prompt library](docs/ADR-019-PROMPT-LIBRARY.md)
+- [Integrations: local apps with their own launcher panel](docs/ADR-021-INTEGRATIONS.md)
 - [Recreating the README visuals](docs/features/CAPTURE.md)
 
 ## License
