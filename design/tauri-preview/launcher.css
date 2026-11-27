@@ -1,0 +1,67 @@
+.launcher-page{overflow:auto}
+.launcher-intro{max-width:760px;margin:18px 0 0;color:#a8adb0;font-size:12px;line-height:1.6}
+.launcher-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start;margin-top:22px}
+.launcher-root{display:flex;flex-direction:column;gap:10px}
+.launcher-entry{border:1px solid #30363b;border-radius:6px;background:#151a1d;padding:10px 12px}
+.launcher-entry[data-stale="true"] .launcher-entry-title strong{color:#858c90}
+.launcher-entry[data-stale="true"] .launcher-entry-detail{color:#c69767}
+.launcher-fixed{background:transparent;border-style:dashed}
+.launcher-fixed strong{color:#a8adb0;font-weight:500}
+.launcher-entry-head{display:flex;align-items:center;gap:12px;min-height:32px}
+.launcher-group-head{cursor:pointer}
+.launcher-entry-head input[type="text"]{flex:1;min-width:0;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:4px;padding:7px 9px;font-size:12px}
+.launcher-entry-title{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.launcher-entry-title strong{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-entry-detail{color:#858c90;font-size:11px}
+.launcher-entry-tools{display:flex;align-items:center;gap:8px}
+.launcher-entry-tools button,.launcher-add button,.launcher-form button,.launcher-unplaced-row button{padding:6px 10px;font-size:11px}
+.launcher-page select{background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:4px;padding:6px 8px;font-size:12px}
+.launcher-key-select{width:78px}
+.launcher-move{max-width:190px}
+.launcher-digit{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid #394046;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12px;flex:none}
+.launcher-children{display:flex;flex-direction:column;gap:8px;margin:10px 0 2px 18px;padding-left:14px;border-left:1px solid #30363b}
+.launcher-children .launcher-entry{background:#111517}
+.launcher-add{display:flex;gap:8px;flex-wrap:wrap}
+.launcher-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid #c69767;border-radius:6px;padding:10px}
+.launcher-form input{flex:1;min-width:180px;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:4px;padding:7px 9px;font-size:12px}
+.launcher-form .launcher-picker{flex:1;min-width:200px}
+.launcher-form .primary,.launcher-entry-head .primary{background:#c69767;color:#0e1113;border-color:#c69767}
+.launcher-full{margin:0;color:#858c90;font-size:11px}
+.launcher-warning{margin:8px 0 0;color:#d98b7a;font-size:11px}
+.launcher-preview-wrap{position:sticky;top:0;display:flex;flex-direction:column;gap:8px}
+.launcher-preview-wrap small{color:#c69767;font-size:9px;letter-spacing:.12em}
+.launcher-preview{width:360px;background:#171819;border-radius:8px;padding:16px 16px 10px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-family:"Segoe UI",Arial,sans-serif}
+.launcher-preview-title{display:flex;align-items:center;gap:12px;min-height:30px;margin-bottom:12px}
+.launcher-preview-title strong{flex:1;font-size:14px;font-weight:400;color:#ebe8e5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-preview-mark{width:26px;height:26px;border-radius:6px;background:linear-gradient(135deg,#c69767,#4f79a4)}
+.launcher-preview-back{padding:3px 8px!important;font-size:10px!important}
+.launcher-preview-row{display:flex;align-items:center;gap:14px;background:#24272a;border-radius:3px;margin-bottom:6px;padding:9px 14px;color:#ebe8e5;font-size:13px}
+.launcher-preview-row:first-of-type{box-shadow:inset 3px 0 0 #4f79a4}
+.launcher-preview-row .launcher-digit{border:0;width:auto;height:auto}
+.launcher-preview-row[data-dimmed="true"]{color:#8d96a0}
+.launcher-preview-row.is-group{cursor:pointer}
+.launcher-preview-foot{display:flex;justify-content:space-between;color:#8d96a0;font-size:12px;padding:8px 4px 2px}
+.launcher-unplaced{margin-top:22px}
+.launcher-unplaced h2{margin:0 0 6px;font-size:15px;font-weight:500}
+.launcher-unplaced-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #30363b;padding:9px 0;font-size:12px}
+.launcher-toast{position:fixed;right:28px;bottom:28px;display:flex;align-items:center;gap:14px;background:#22282c;border:1px solid #c69767;border-radius:6px;padding:10px 14px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.launcher-toast[hidden]{display:none}
+#launcher-message:empty{display:none}
+@media(max-width:1100px){.launcher-layout{grid-template-columns:1fr}.launcher-preview-wrap{position:static}}
+:root[data-theme="light"] .launcher-intro,:root[data-theme="light"] .launcher-entry-detail,:root[data-theme="light"] .launcher-full{color:#555b60}
+:root[data-theme="light"] .launcher-entry{background:#f2efe8;border-color:#b9b7b0}
+:root[data-theme="light"] .launcher-children .launcher-entry{background:#f7f5f0}
+:root[data-theme="light"] .launcher-children{border-color:#b9b7b0}
+:root[data-theme="light"] .launcher-fixed{background:transparent}
+:root[data-theme="light"] .launcher-page select,:root[data-theme="light"] .launcher-form input,:root[data-theme="light"] .launcher-entry-head input[type="text"]{background:#f7f5f0;color:#202326;border-color:#a5a39d}
+:root[data-theme="light"] .launcher-digit{border-color:#a5a39d}
+:root[data-theme="light"] .launcher-form{border-color:#815026}
+:root[data-theme="light"] .launcher-form .primary,:root[data-theme="light"] .launcher-entry-head .primary{background:#815026;color:#fff;border-color:#815026}
+:root[data-theme="light"] .launcher-entry[data-stale="true"] .launcher-entry-detail{color:#815026}
+:root[data-theme="light"] .launcher-warning{color:#9a3f2c}
+:root[data-theme="light"] .launcher-preview{background:#f5f3f0;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+:root[data-theme="light"] .launcher-preview-title strong,:root[data-theme="light"] .launcher-preview-row{color:#1f2123}
+:root[data-theme="light"] .launcher-preview-row{background:#eae7e2}
+:root[data-theme="light"] .launcher-preview-row[data-dimmed="true"],:root[data-theme="light"] .launcher-preview-foot{color:#706963}
+:root[data-theme="light"] .launcher-unplaced-row{border-color:#b9b7b0}
+:root[data-theme="light"] .launcher-toast{background:#eae7e0;border-color:#815026}

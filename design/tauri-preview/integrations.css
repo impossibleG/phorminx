@@ -15,18 +15,17 @@
 .integration-card .check-row{display:flex;align-items:center;gap:9px;font-size:12px}
 .integration-card .check-row input{accent-color:#c69767}
 .integration-new{border:1px solid #c69767;border-radius:999px;padding:0 7px;color:#c69767;font-size:9px;letter-spacing:.06em;text-transform:uppercase}
-.integration-key{display:flex;align-items:center;gap:10px;color:#a8adb0;font-size:11px}
-.integration-key select{background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:4px;padding:6px 8px;font-size:12px}
+.integration-place{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#a8adb0;font-size:11px!important}
+.integration-link{padding:4px 9px;font-size:11px}
 .integration-notice{color:#d9cbb9}
 .integration-buttons{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
 .integration-buttons .primary{background:#c69767;color:#0e1113;border-color:#c69767}
 #integrations-message:empty{display:none}
-:root[data-theme="light"] .integrations-intro,:root[data-theme="light"] .integration-state,:root[data-theme="light"] .integration-key{color:#555b60}
+:root[data-theme="light"] .integrations-intro,:root[data-theme="light"] .integration-state,:root[data-theme="light"] .integration-place{color:#555b60}
 :root[data-theme="light"] .integration-state[data-state="ready"]{color:#4f7a53}
 :root[data-theme="light"] .integration-state[data-state="new"],:root[data-theme="light"] .integration-state[data-state="review_actions"],:root[data-theme="light"] .integration-state[data-state="pairing"],:root[data-theme="light"] .integration-new{color:#815026;border-color:#815026}
 :root[data-theme="light"] .integration-state[data-state="key_changed"],:root[data-theme="light"] .integration-state[data-state="pair_again"]{color:#9a3f2c}
 :root[data-theme="light"] .integration-code{border-color:#815026}
 :root[data-theme="light"] .integration-actions{border-color:#b9b7b0}
-:root[data-theme="light"] .integration-key select{background:#f7f5f0;color:#202326;border-color:#a5a39d}
 :root[data-theme="light"] .integration-notice{color:#5b3d22}
 :root[data-theme="light"] .integration-buttons .primary{background:#815026;color:#fff;border-color:#815026}

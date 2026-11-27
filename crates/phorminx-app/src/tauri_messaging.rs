@@ -189,6 +189,11 @@ impl MessagingHost {
         self.revision.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// The profile database and settings folder, for the Launcher page.
+    pub(crate) fn profile_paths(&self) -> (&Path, Option<&Path>) {
+        (&self.database, self.settings_dir.as_deref())
+    }
+
     /// Launcher keys 3-9 used by saved HTTP actions.
     fn action_keys(&self) -> Vec<u8> {
         self.settings_dir

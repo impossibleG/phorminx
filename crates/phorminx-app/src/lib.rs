@@ -12,9 +12,9 @@ pub mod investigation_assistant;
 pub mod investigation_links;
 pub mod investigation_ocr;
 pub mod investigations;
-pub mod launcher_integrations;
 pub mod launcher_investigations;
 pub mod launcher_messaging;
+pub mod launcher_tree;
 pub mod message_arrival;
 mod library_search;
 pub mod lifecycle;
@@ -46,6 +46,8 @@ mod tauri_integrations;
 pub mod tauri_investigations;
 #[cfg(feature = "tauri-shell")]
 mod tauri_keep_awake;
+#[cfg(feature = "tauri-shell")]
+mod tauri_launcher;
 #[cfg(feature = "tauri-preview")]
 pub mod tauri_meetings;
 #[cfg(feature = "tauri-shell")]

@@ -918,6 +918,95 @@ impl Service {
             .collect()
     }
 
+    /// Every paired app with what each of its actions can do right now, for
+    /// the launcher tree (from the last refresh; never blocks).
+    pub fn catalog_apps(&self) -> Vec<crate::launcher_tree::CatalogApp> {
+        use crate::launcher_tree::{CatalogAction, CatalogApp};
+        let store = self.store.load();
+        let Ok(live) = self.live.lock() else {
+            return Vec::new();
+        };
+        let empty = Live::default();
+        store
+            .apps
+            .iter()
+            .map(|app| {
+                let entry = live.get(&app.id).unwrap_or(&empty);
+                let manifest = entry.manifest.as_ref();
+                let unavailable = if !app.enabled {
+                    Some("hidden in Integrations")
+                } else if manifest.is_none() {
+                    Some("not running")
+                } else if manifest.is_some_and(|m| app.public_key != STANDARD.encode(m.public_key))
+                {
+                    Some("key changed")
+                } else if entry.pairing.is_some() {
+                    Some("pairing")
+                } else if entry.error == Some(CallError::Unauthorized) {
+                    Some("pair again")
+                } else if entry.error.is_some() || entry.status.is_none() {
+                    Some("not answering")
+                } else {
+                    None
+                };
+                let locked = entry.status.as_ref().and_then(|s| s.locked);
+                CatalogApp {
+                    id: app.id.clone(),
+                    name: manifest.map_or_else(|| app.name.clone(), |m| m.name.clone()),
+                    unavailable: unavailable.map(str::to_owned),
+                    actions: entry
+                        .actions
+                        .iter()
+                        .map(|action| CatalogAction {
+                            id: action.id.clone(),
+                            label: action.label.clone(),
+                            approved: app.approved_actions.contains(&action.id),
+                            when: action.when,
+                            applies: action.when.applies(locked),
+                        })
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// Paired apps with their approved actions (Lock first), for their
+    /// default place on the launcher.
+    pub fn placement_candidates(&self) -> Vec<crate::launcher_tree::NewApp> {
+        let store = self.store.load();
+        let live = self.live.lock().ok();
+        store
+            .apps
+            .iter()
+            .filter(|app| app.enabled)
+            .map(|app| {
+                let listed = live
+                    .as_ref()
+                    .and_then(|live| live.get(&app.id))
+                    .map(|entry| entry.actions.clone())
+                    .unwrap_or_default();
+                let mut actions: Vec<(String, String)> = app
+                    .approved_actions
+                    .iter()
+                    .map(|id| {
+                        let label = listed
+                            .iter()
+                            .find(|a| &a.id == id)
+                            .map_or_else(|| id.clone(), |a| a.label.clone());
+                        (id.clone(), label)
+                    })
+                    .collect();
+                actions.sort_by_key(|(id, _)| id != "lock");
+                crate::launcher_tree::NewApp {
+                    id: app.id.clone(),
+                    name: app.name.clone(),
+                    preferred_key: app.launcher_key,
+                    actions,
+                }
+            })
+            .collect()
+    }
+
     fn manifest(&self, id: &str) -> Option<Manifest> {
         self.live.lock().ok()?.get(id)?.manifest.clone()
     }
@@ -1049,20 +1138,6 @@ impl Service {
         self.store.save(&file)?;
         self.set_notice(id, "");
         Ok(())
-    }
-
-    pub fn set_launcher_key(&self, id: &str, key: Option<u8>) -> Result<(), String> {
-        if key.is_some_and(|k| !(3..=9).contains(&k)) {
-            return Err("Choose a key from 3 to 9.".into());
-        }
-        let mut file = self.store.load();
-        let app = file
-            .apps
-            .iter_mut()
-            .find(|a| a.id == id)
-            .ok_or("Pair this app first.")?;
-        app.launcher_key = key;
-        self.store.save(&file)
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {

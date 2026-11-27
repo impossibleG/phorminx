@@ -463,10 +463,6 @@ fn pairing_approval_launcher_trigger_and_removal() {
         .collect();
     assert_eq!(ids, vec!["unlock"]);
 
-    service.set_launcher_key("vault", Some(6)).unwrap();
-    assert!(service.set_launcher_key("vault", Some(2)).is_err());
-    assert_eq!(service.launcher_apps()[0].preferred_key, Some(6));
-
     service.remove("vault").unwrap();
     assert!(app.state.lock().unwrap().tokens.is_empty());
     assert!(
@@ -645,4 +641,108 @@ fn a_squatted_port_never_receives_the_token() {
     assert!(service.remove("vault").is_ok());
     assert!(!saw_token.load(Ordering::Acquire));
     stop.store(true, Ordering::Release);
+}
+
+/// End to end with the fake app: approving gives it a group, the user moves
+/// Lock two levels deep, and the launcher fires it there.
+#[cfg(windows)]
+#[test]
+fn a_launcher_group_two_levels_deep_fires_the_apps_action() {
+    use crate::launcher_tree::{self, ActionRef, Edit, Fire, Node, Store, TreeChoice};
+    let (folder, profile) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let app = FakeApp::start("vault");
+    let service = paired_and_approved(folder.path(), profile.path(), &app);
+    let fixed = vec![
+        (3u8, "Messages".to_owned()),
+        (4, "Investigations".to_owned()),
+    ];
+    let store = Store::new(profile.path());
+
+    // Its own group on the first free key, Lock first.
+    let tree = launcher_tree::place_and_load(&store, &service, &fixed).unwrap();
+    assert_eq!(tree.names(&[5]), vec!["Vault"]);
+    assert!(matches!(
+        tree.node(&[5, 1]),
+        Some(Node::Action { target: ActionRef::Integration { action_id, .. }, label })
+            if action_id == "lock" && label == "Lock now"
+    ));
+    assert_eq!(tree.children(&[5]).unwrap().len(), 4);
+
+    // The user makes Work › Secrets and moves Lock into it.
+    store
+        .update(|tree| {
+            tree.apply(
+                Edit::AddGroup {
+                    parent: vec![],
+                    digit: Some(7),
+                    name: "Work".into(),
+                },
+                &fixed,
+            )?;
+            tree.apply(
+                Edit::AddGroup {
+                    parent: vec![7],
+                    digit: Some(2),
+                    name: "Secrets".into(),
+                },
+                &fixed,
+            )?;
+            tree.apply(
+                Edit::Move {
+                    path: vec![5, 1],
+                    parent: vec![7, 2],
+                    digit: Some(1),
+                },
+                &fixed,
+            )
+        })
+        .unwrap();
+
+    // The launcher opens: 7 opens Work, 2 opens Secrets, 1 fires Lock.
+    let view = launcher_tree::load_view(&store, &service, &[], &fixed);
+    assert!(view.main_rows().contains(&(7, "Work \u{203a}".to_owned())));
+    assert_eq!(view.root_choice(7), Some(TreeChoice::OpenGroup));
+    assert_eq!(view.choice(&[7], 2), TreeChoice::OpenGroup);
+    let panel = view.panel(&[7, 2]).unwrap();
+    assert_eq!(panel.title, "Work \u{203a} Secrets");
+    assert_eq!((panel.keys.clone(), panel.stay.clone()), (vec![1], vec![]));
+    let TreeChoice::Fire(Fire::Integration {
+        app_id, action_id, ..
+    }) = view.choice(&[7, 2], 1)
+    else {
+        panic!("Lock should fire");
+    };
+    assert_eq!(service.trigger(&app_id, &action_id).unwrap(), "Lock now");
+    let trigger = app
+        .seen()
+        .into_iter()
+        .rfind(|s| s.method == "POST" && s.path == "/v1/trigger/lock")
+        .unwrap();
+    assert_eq!(trigger.authorization.as_deref(), Some("Bearer vlt_test_0"));
+    assert!(trigger.body.is_empty());
+
+    // Placing again never moves anything back.
+    let again = launcher_tree::place_and_load(&store, &service, &fixed).unwrap();
+    assert!(again.node(&[5, 1]).is_none() && again.node(&[7, 2, 1]).is_some());
+
+    // Locked now: Lock stays where it is, greyed, and does nothing.
+    service.refresh();
+    let view = launcher_tree::load_view(&store, &service, &[], &fixed);
+    let panel = view.panel(&[7, 2]).unwrap();
+    assert_eq!(
+        panel.rows,
+        vec![(1, "Lock now (only while unlocked)".to_owned())]
+    );
+    assert_eq!(panel.dimmed, vec![1]);
+    assert_eq!(view.choice(&[7, 2], 1), TreeChoice::Nothing);
+
+    // The app quits: still there, greyed with the reason.
+    std::fs::remove_file(folder.path().join("vault.json")).unwrap();
+    service.refresh();
+    let view = launcher_tree::load_view(&store, &service, &[], &fixed);
+    assert_eq!(
+        view.panel(&[7, 2]).unwrap().rows,
+        vec![(1, "Lock now (not running)".to_owned())]
+    );
+    assert_eq!(view.choice(&[7, 2], 1), TreeChoice::Nothing);
 }

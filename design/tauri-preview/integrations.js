@@ -73,13 +73,12 @@
     return list;
   }
 
-  function keyChoice(app) {
-    const select = el('select', {'aria-label': `Launcher key for ${app.name}`, disabled: busy});
-    select.append(el('option', {value: '', text: 'Any free key'}));
-    for (let key = 3; key <= 9; key += 1) select.append(el('option', {value: String(key), text: `Key ${key}`}));
-    select.value = app.launcherKey ? String(app.launcherKey) : '';
-    select.addEventListener('change', () => void run('integrations_set_key', {id: app.id, key: select.value ? Number(select.value) : null}));
-    return el('label', {className: 'integration-key'}, el('span', {text: 'Launcher key'}), select);
+  // Where the app's actions are on the launcher; arranged on the Launcher page.
+  function launcherPlace(app) {
+    if (!app.launcherPlace) return null;
+    const open = el('button', {type: 'button', text: 'Open Launcher', className: 'integration-link'});
+    open.addEventListener('click', () => document.querySelector('.side [data-route="launcher"]')?.click());
+    return el('p', {className: 'integration-place'}, el('span', {text: app.launcherPlace}), open);
   }
 
   function card(app) {
@@ -103,10 +102,10 @@
       case 'ready':
         body.push(el('p', {className: 'setting-hint', text: app.state === 'review_actions'
           ? `Tick what may appear in your launcher. Anything ${app.name} adds later waits here until you tick it.`
-          : 'Ticked actions appear in the launcher panel for this app. Lock is always listed first.'}));
+          : 'Ticked actions can go on the launcher. A newly paired app gets its own group, Lock first.'}));
         body.push(actionList(app, true));
         buttons.push(button('Save', () => run('integrations_approve', {id: app.id, actions: [...(drafts.get(app.id) ?? app.actions.filter((a) => a.approved).map((a) => a.id))]}), app.state === 'review_actions'));
-        body.push(keyChoice(app));
+        body.push(launcherPlace(app));
         break;
       case 'key_changed':
         body.push(el('p', {text: `The program registered as ${app.name} now has a different key from the one you paired with. Phorminx stopped sending it anything. Pair again only if you just reinstalled ${app.name}.`}));
