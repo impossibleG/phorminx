@@ -1,5 +1,9 @@
 //! Background meeting coordinator. UI paint, audio ingest and network jobs are independent.
 use crate::{
+    ai_link::{
+        AiLink, AiProvider, Availability, LinkConfig, LinkEvent, LinkKind, LinkOutput, LinkStore,
+        ProcessRunner, RUN_TIMEOUT, Runner,
+    },
     meeting_audio::{MeetingAudioEvent, MeetingAudioService, MeetingAudioSource},
     performance_runtime::{
         RuntimeActivityKind, RuntimeActivityLease, production_workload_coordinator,
@@ -366,6 +370,47 @@ struct Host {
     auto_commentary_last_attempt: Instant,
     auto_commentary_generation: Option<u64>,
     plan: Option<crate::meeting_prep::PlanContext>,
+    ai: AiLinkState,
+}
+/// The meeting's AI link (ADR-023). Off unless the user switches it on for
+/// this meeting; while on, commentary ticks, questions and the meeting end go
+/// to the linked Claude or ChatGPT thread instead of the local assistant.
+struct AiLinkState {
+    link: Option<AiLink>,
+    /// The meeting the link (or its last queued run) belongs to.
+    session: Option<i64>,
+    /// Outputs of an older link are ignored.
+    epoch: u64,
+    tx: mpsc::Sender<(u64, LinkOutput)>,
+    rx: mpsc::Receiver<(u64, LinkOutput)>,
+    /// Transcript up to this sample has been sent (or predates the link).
+    sent_sample: u64,
+    store: Option<LinkStore>,
+    runner: Arc<dyn Runner>,
+    /// Replies waiting for the local answer to finish before they are saved.
+    unsaved: VecDeque<(i64, AiProvider, String)>,
+    /// Test hook: use this program instead of the detected CLI.
+    program: Option<std::path::PathBuf>,
+}
+impl AiLinkState {
+    fn new(store: Option<LinkStore>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            link: None,
+            session: None,
+            epoch: 0,
+            tx,
+            rx,
+            sent_sample: 0,
+            store,
+            runner: Arc::new(ProcessRunner),
+            unsaved: VecDeque::new(),
+            program: None,
+        }
+    }
+    fn open(&self) -> Option<&AiLink> {
+        self.link.as_ref().filter(|link| link.is_open())
+    }
 }
 struct DeliveryAttempt {
     action: ActionConfig,
@@ -394,6 +439,7 @@ impl Host {
         )
         .map_err(|_| "Meeting storage could not open.")?;
         let (job_tx, job_rx) = mpsc::sync_channel(64);
+        let ai = AiLinkState::new(Some(LinkStore::new(directory)));
         let mut host = Self {
             translation: None,
             store,
@@ -402,6 +448,7 @@ impl Host {
             db,
             view: WorkspaceSnapshot {
                 auto_commentary_interval_secs: AUTO_COMMENTARY_DEFAULT_SECS,
+                ai_link_available: Availability::detect().keys(),
                 ..WorkspaceSnapshot::default()
             },
             audio: None,
@@ -433,6 +480,7 @@ impl Host {
             auto_commentary_last_attempt: Instant::now(),
             auto_commentary_generation: None,
             plan: None,
+            ai,
         };
         host.refresh_config();
         host.refresh_sessions()?;
@@ -487,6 +535,7 @@ impl Host {
                             memory.set_paused(true);
                         }
                         self.cancel_answer();
+                        self.stop_ai_link(String::new());
                         if let Some(cancel) = &self.delivery_cancel {
                             cancel.cancel();
                         }
@@ -507,6 +556,10 @@ impl Host {
             while let Ok(event) = self.job_rx.try_recv() {
                 self.job_event(event);
             }
+            while let Ok((epoch, output)) = self.ai.rx.try_recv() {
+                self.ai_link_output(epoch, output);
+            }
+            self.save_ai_link_replies();
             self.poll_translations();
             if !shutting_down {
                 self.start_pending();
@@ -524,6 +577,11 @@ impl Host {
                     self.view.history_enabled =
                         settings.privacy.history_retention != HistoryRetention::Disabled;
                     if !self.view.history_enabled {
+                        if self.ai.link.is_some() {
+                            self.stop_ai_link(
+                                "AI link stopped because meeting history is off.".into(),
+                            );
+                        }
                         if self.loaded_session {
                             self.cancel_answer();
                             self.view.transcript.clear();
@@ -586,6 +644,9 @@ impl Host {
         false
     }
     fn publish_snapshot(&mut self, shared: &Arc<Mutex<WorkspaceSnapshot>>) {
+        let open = self.ai.open().map(AiLink::provider);
+        self.view.ai_link_provider = open.map(|p| p.key().to_owned()).unwrap_or_default();
+        self.view.ai_link_label = open.map(|p| p.label().to_owned()).unwrap_or_default();
         if let Ok(mut current) = shared.lock() {
             self.view.revision = current.revision;
             if *current != self.view {
@@ -636,6 +697,12 @@ impl Host {
                 }
                 if self.view.session_id == Some(id) {
                     self.new_session()?;
+                }
+                if self.ai.session == Some(id) {
+                    self.stop_ai_link(String::new());
+                }
+                if let Some(store) = &self.ai.store {
+                    store.remove(LinkKind::Meeting, id);
                 }
                 self.invalidate_meeting_memory();
                 self.db
@@ -771,7 +838,14 @@ impl Host {
                 result
             }
             WorkspaceEvent::OpenCompanion | WorkspaceEvent::HideCompanion => Ok(()),
+            WorkspaceEvent::SetAiLink(provider) => self.set_ai_link(provider),
             WorkspaceEvent::SetAutoCommentary(enabled) => {
+                if enabled && let Some(link) = self.ai.open() {
+                    return Err(format!(
+                        "Commentary comes from {} while AI link is on.",
+                        link.provider().label()
+                    ));
+                }
                 if enabled {
                     self.auto_commentary_provider()?;
                 }
@@ -1056,6 +1130,12 @@ impl Host {
             return Err("Stop recording before opening another session.".into());
         }
         self.cancel_answer();
+        if self.ai.open().is_some() {
+            self.stop_ai_link(String::new());
+        }
+        // A link that is only finishing its end-of-meeting summary keeps
+        // running; its reply is saved with that meeting.
+        self.view.ai_link_notice.clear();
         self.translation = None;
         self.view.translations.clear();
         self.view.translation_notice.clear();
@@ -1333,6 +1413,7 @@ impl Host {
             MeetingAudioEvent::Stopped { sample } => {
                 self.view.captured_samples = sample;
                 self.view.capture = CaptureState::Idle;
+                self.end_ai_link_meeting();
                 if !self.view.ai_busy {
                     self.set_translation_manual_priority(false);
                 }
@@ -1371,6 +1452,7 @@ impl Host {
                 }
             }
             MeetingAudioEvent::Error { message } => {
+                self.end_ai_link_meeting();
                 if !self.view.ai_busy {
                     self.set_translation_manual_priority(false);
                 }
@@ -1590,7 +1672,8 @@ impl Host {
         Ok(self.config.provider.clone())
     }
     fn maybe_auto_comment(&mut self) {
-        if !self.view.auto_commentary_enabled
+        let linked = self.ai.open().is_some();
+        if !(self.view.auto_commentary_enabled || linked)
             || self.audio.is_none()
             || self.view.capture != CaptureState::Listening
             || self.note_capture
@@ -1606,7 +1689,8 @@ impl Host {
         }
         // This is a local-only feature. Validate the destination at each tick,
         // then validate it again when the completed transcript reaches submit.
-        if let Err(message) = self.auto_commentary_provider() {
+        // The AI link is the one exception, switched on for this meeting only.
+        if !linked && let Err(message) = self.auto_commentary_provider() {
             self.view.auto_commentary_enabled = false;
             self.view.auto_commentary_notice = message;
             return;
@@ -1629,7 +1713,9 @@ impl Host {
         let context = if earlier.is_empty() {
             context
         } else {
-            format!("Earlier in the meeting, for continuity:\n{earlier}\n\nNew since the last comment:\n{context}")
+            format!(
+                "Earlier in the meeting, for continuity:\n{earlier}\n\nNew since the last comment:\n{context}"
+            )
         };
         let prompt = crate::meeting_prep::commentary_prompt(&self.config.commentary_style);
         if context.len() + prompt.len() > CONTEXT_BYTES {
@@ -1688,7 +1774,7 @@ impl Host {
         if self.loaded_session {
             return Err("For a saved session, ask a question in chat. Start a new session to capture more audio.".into());
         }
-        if self.config.provider.model.trim().is_empty() {
+        if self.ai.open().is_none() && self.config.provider.model.trim().is_empty() {
             return Err(
                 "Choose a chat model in Assistant before sending a transcript portion.".into(),
             );
@@ -1726,6 +1812,13 @@ impl Host {
                 == HistoryRetention::Disabled
         {
             return Err("Saved meeting access is disabled while history is off.".into());
+        }
+        if self.ai.open().is_some() {
+            // The linked AI answers; the local provider settings do not apply.
+            if text.len() > CONTEXT_BYTES {
+                return Err("This question is too long to send. Ask a shorter question.".into());
+            }
+            return Ok(());
         }
         self.config.provider.validate().map_err(|e| e.to_string())?;
         if self.config.provider.model.trim().is_empty() {
@@ -1766,6 +1859,15 @@ impl Host {
             if let Some(request) = self.cutoff_request.take() {
                 self.view.chat_ack_id = request;
             }
+        } else if self.auto_commentary_pending_cutoff && self.ai.open().is_some() {
+            let transcript = self.ai_link_transcript(sample);
+            if !transcript.trim().is_empty()
+                && let Some(link) = self.ai.open()
+                && let Err(error) = link.send(LinkEvent::Transcript(transcript))
+            {
+                self.view.ai_link_notice = error;
+            }
+            self.auto_commentary_pending_cutoff = false;
         } else if self.auto_commentary_pending_cutoff {
             if !self.view.auto_commentary_enabled {
                 self.view.auto_commentary_notice =
@@ -2011,6 +2113,9 @@ impl Host {
         context: String,
         context_start: Option<u64>,
     ) -> Result<(), String> {
+        if self.ai.open().is_some() {
+            return self.ai_link_question(text, cutoff, context, context_start);
+        }
         if let Some(memory) = &self.memory {
             memory.set_paused(true);
         }
@@ -2392,7 +2497,18 @@ impl Host {
                 .meetings()
                 .latest_messages(id, 80)
                 .map_err(|_| "Chat could not be read.")?;
+            let linked = self
+                .ai
+                .store
+                .as_ref()
+                .map(|store| store.load(LinkKind::Meeting, id))
+                .unwrap_or_default();
             for message in messages {
+                let link_reply = (message.role == "assistant")
+                    .then_some(message.generation)
+                    .flatten()
+                    .and_then(|generation| i64::try_from(generation).ok())
+                    .and_then(|generation| linked.reply_provider(generation));
                 let attachment = self
                     .db
                     .meetings()
@@ -2407,6 +2523,8 @@ impl Host {
                 self.view.messages.push(ChatLine {
                     role: if message.role == "user" {
                         "You"
+                    } else if let Some(provider) = link_reply {
+                        provider.label()
                     } else {
                         "Assistant"
                     }
@@ -2429,7 +2547,11 @@ impl Host {
                         .map(|c| c.text.clone())
                         .unwrap_or_default(),
                     context_samples: attachment.map(|c| (c.start_sample, c.end_sample)),
-                    kind: String::new(),
+                    kind: if link_reply.is_some() {
+                        "ai-link".into()
+                    } else {
+                        String::new()
+                    },
                 });
                 if self.view.messages.len() > VISIBLE_MESSAGES {
                     self.view.messages.remove(0);
@@ -2880,6 +3002,281 @@ impl Host {
         self.delivery_cancel = Some(cancel);
         self.view.delivery_busy = true;
         Ok(())
+    }
+}
+impl Host {
+    /// Switches the AI link for the current meeting on (Claude or ChatGPT) or off.
+    fn set_ai_link(&mut self, provider: Option<String>) -> Result<(), String> {
+        let Some(key) = provider else {
+            let had = self.ai.open().map(AiLink::provider);
+            self.stop_ai_link(match had {
+                Some(provider) => format!(
+                    "AI link is off. Nothing more is sent to {}.",
+                    provider.label()
+                ),
+                None => String::new(),
+            });
+            if let (Some(store), Some(id)) = (&self.ai.store, self.view.session_id) {
+                let _ = store.update(LinkKind::Meeting, id, |record| record.enabled = false);
+            }
+            return Ok(());
+        };
+        let provider = AiProvider::parse(&key).ok_or("Choose Claude or ChatGPT.")?;
+        if self.note_capture {
+            return Err("AI link is for meetings, not voice notes.".into());
+        }
+        let id = self.view.session_id.ok_or(
+            "Start the meeting first (with meeting history on), then link it to Claude or ChatGPT.",
+        )?;
+        let store = self
+            .ai
+            .store
+            .clone()
+            .ok_or("AI link storage is unavailable.")?;
+        let available = Availability::detect();
+        self.view.ai_link_available = available.keys();
+        let program = match self.ai.program.clone() {
+            Some(program) => program,
+            None => available
+                .get(provider)
+                .cloned()
+                .ok_or_else(|| provider.missing_message())?,
+        };
+        if self.ai.open().map(AiLink::provider) == Some(provider) && self.ai.session == Some(id) {
+            return Ok(());
+        }
+        self.stop_ai_link(String::new());
+        // Only one assistant answers this meeting at a time.
+        self.cancel_answer();
+        store.update(LinkKind::Meeting, id, |record| {
+            record.provider = Some(provider);
+            record.enabled = true;
+        })?;
+        self.ai.epoch = self.ai.epoch.wrapping_add(1);
+        let epoch = self.ai.epoch;
+        let tx = self.ai.tx.clone();
+        let link = AiLink::start(
+            LinkConfig {
+                kind: LinkKind::Meeting,
+                item_id: id,
+                provider,
+                program,
+                title: self.view.title.clone(),
+                store,
+                timeout: RUN_TIMEOUT,
+            },
+            Arc::clone(&self.ai.runner),
+            Box::new(move |output: LinkOutput| {
+                let _ = tx.send((epoch, output));
+            }),
+        )?;
+        self.ai.link = Some(link);
+        self.ai.session = Some(id);
+        // Only what is said from now on is sent.
+        self.ai.sent_sample = self.boundaries.committed_sample();
+        let label = provider.label();
+        self.view.auto_commentary_enabled = false;
+        self.view.auto_commentary_notice =
+            format!("Commentary comes from {label} while AI link is on.");
+        self.auto_commentary_last_attempt = Instant::now();
+        self.view.ai_link_busy = false;
+        self.view.ai_link_notice = if self.audio.is_some() {
+            format!(
+                "Sending transcript to {label}. New speech, your questions and the meeting end go to its thread."
+            )
+        } else {
+            format!("Linked to {label}. Your questions go to its thread.")
+        };
+        Ok(())
+    }
+
+    /// Stops the link at once: its running CLI process is stopped and nothing
+    /// queued is sent.
+    fn stop_ai_link(&mut self, notice: String) {
+        if let Some(mut link) = self.ai.link.take() {
+            link.stop();
+        }
+        self.ai.epoch = self.ai.epoch.wrapping_add(1);
+        self.ai.session = None;
+        self.view.ai_link_busy = false;
+        self.view.ai_link_notice = notice;
+    }
+
+    /// The meeting ended: send the rest of the transcript with the summary
+    /// request, then accept nothing more. The summary still arrives.
+    fn end_ai_link_meeting(&mut self) {
+        if self.note_capture || self.ai.open().is_none() {
+            return;
+        }
+        let transcript = self.ai_link_transcript(u64::MAX);
+        let Some(link) = self.ai.link.as_mut() else {
+            return;
+        };
+        let label = link.provider().label();
+        self.view.ai_link_notice = match link.send(LinkEvent::MeetingEnded { transcript }) {
+            Ok(()) => {
+                format!("Meeting ended. {label} is writing the summary; nothing else is sent.")
+            }
+            Err(error) => error,
+        };
+        link.finish();
+    }
+
+    /// Finished transcript lines after the last sent one, up to `upto`.
+    fn ai_link_transcript(&mut self, upto: u64) -> String {
+        let from = self.ai.sent_sample;
+        let lines: Vec<&MeetingLine> = self
+            .view
+            .transcript
+            .iter()
+            .filter(|line| line.start_sample >= from && line.end_sample <= upto)
+            .collect();
+        let Some(last) = lines.last() else {
+            return String::new();
+        };
+        let end = last.end_sample;
+        let text = lines
+            .iter()
+            .map(|line| line.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.ai.sent_sample = end;
+        text
+    }
+
+    /// A question typed in the companion goes to the linked thread with the
+    /// transcript that arrived since the last send.
+    fn ai_link_question(
+        &mut self,
+        text: String,
+        cutoff: Option<u64>,
+        context: String,
+        context_start: Option<u64>,
+    ) -> Result<(), String> {
+        let context_start = context_start.filter(|_| cutoff.is_some());
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        self.preflight_message(&text)?;
+        let transcript = if self.loaded_session {
+            String::new()
+        } else {
+            let upto = cutoff.unwrap_or_else(|| self.boundaries.committed_sample());
+            self.ai_link_transcript(upto)
+        };
+        let link = self
+            .ai
+            .open()
+            .ok_or("The AI link is off. Nothing was sent.")?;
+        link.send(LinkEvent::Question {
+            text: text.clone(),
+            transcript,
+        })?;
+        let label = link.provider().label();
+        if let Some(id) = self.view.session_id {
+            self.pending_segments.push_back(PendingWrite {
+                session: id,
+                kind: WriteKind::User {
+                    cutoff,
+                    text: text.clone(),
+                    context: context.clone(),
+                    context_start,
+                },
+            });
+        }
+        self.view.messages.push(ChatLine {
+            role: "You".into(),
+            text,
+            status: "sent".into(),
+            context_text: context,
+            context_samples: context_start.zip(cutoff),
+            kind: String::new(),
+        });
+        if self.view.messages.len() > VISIBLE_MESSAGES {
+            self.view
+                .messages
+                .drain(..self.view.messages.len() - VISIBLE_MESSAGES);
+        }
+        self.view.ai_link_notice = format!("Sent to {label}.");
+        self.set_translation_manual_priority(false);
+        Ok(())
+    }
+
+    fn ai_link_output(&mut self, epoch: u64, output: LinkOutput) {
+        if epoch != self.ai.epoch {
+            return;
+        }
+        let Some(provider) = self.ai.link.as_ref().map(AiLink::provider) else {
+            return;
+        };
+        let label = provider.label();
+        match output {
+            LinkOutput::Busy(busy) => {
+                self.view.ai_link_busy = busy;
+                if busy {
+                    self.view.ai_link_notice = format!("{label} is reading…");
+                }
+            }
+            LinkOutput::Pass => {
+                self.view.ai_link_notice = format!("{label} had nothing to add.");
+            }
+            LinkOutput::Failed(message) => self.view.ai_link_notice = message,
+            LinkOutput::Reply(text) => {
+                self.view.ai_link_notice.clear();
+                let Some(session) = self.ai.session else {
+                    return;
+                };
+                if self.view.session_id == Some(session) {
+                    self.view.messages.push(ChatLine {
+                        role: label.into(),
+                        text: text.clone(),
+                        status: "complete".into(),
+                        kind: "ai-link".into(),
+                        ..Default::default()
+                    });
+                    if self.view.messages.len() > VISIBLE_MESSAGES {
+                        self.view
+                            .messages
+                            .drain(..self.view.messages.len() - VISIBLE_MESSAGES);
+                    }
+                }
+                if self.view.history_enabled {
+                    self.ai.unsaved.push_back((session, provider, text));
+                }
+            }
+        }
+    }
+
+    /// Saves link replies as assistant messages of their meeting. A local
+    /// answer in progress owns the generation counter, so wait for it.
+    fn save_ai_link_replies(&mut self) {
+        if self.ai.unsaved.is_empty() || self.active.is_some() || self.pending.is_some() {
+            return;
+        }
+        while let Some((session, provider, text)) = self.ai.unsaved.pop_front() {
+            let Some(generation) = self.runs.begin() else {
+                return;
+            };
+            self.runs.finish(generation);
+            self.pending_segments.push_back(PendingWrite {
+                session,
+                kind: WriteKind::Start(generation),
+            });
+            self.pending_segments.push_back(PendingWrite {
+                session,
+                kind: WriteKind::Answer {
+                    generation,
+                    text,
+                    status: MeetingMessageStatus::Complete,
+                },
+            });
+            if let (Some(store), Ok(generation)) = (&self.ai.store, i64::try_from(generation)) {
+                let _ = store.update(LinkKind::Meeting, session, |record| {
+                    record.replies.push((generation, provider));
+                });
+            }
+        }
     }
 }
 fn plan_error(error: &phorminx_persistence::PersistenceError) -> String {

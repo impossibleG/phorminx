@@ -97,10 +97,12 @@ function renderConversation(meeting) {
   const rows = document.createDocumentFragment();
   for (const line of meeting.messages) {
     const commentary = line.kind === 'commentary';
+    const linked = line.kind === 'ai-link';
     if (commentary && dismissed.has(line.text)) continue;
     const article = document.createElement('article');
-    article.className = line.role === 'You' ? 'message from-you' : commentary ? 'message from-phorminx commentary' : 'message from-phorminx';
-    const label = appendText(article, '', line.role === 'You' ? 'YOU' : commentary ? 'COMMENTARY' : 'PHORMINX', 'small');
+    article.className = line.role === 'You' ? 'message from-you' : commentary ? 'message from-phorminx commentary' : linked ? 'message from-ai-link' : 'message from-phorminx';
+    // Replies from the AI link carry the AI's name, never Phorminx's.
+    const label = appendText(article, '', line.role === 'You' ? 'YOU' : commentary ? 'COMMENTARY' : linked ? String(line.role || 'AI').toUpperCase() : 'PHORMINX', 'small');
     if (commentary) {
       const dismiss = document.createElement('button');
       dismiss.type = 'button';
@@ -168,6 +170,27 @@ function renderItems(meeting) {
   if (!currentItems.length) appendText(byId('items-list'), 'empty', 'No items yet. Add what must not be forgotten; the assistant keeps them in mind.', 'li');
 }
 
+const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+
+function renderAiLink(meeting) {
+  const select = byId('ai-link');
+  const available = new Set(meeting.aiLinkAvailable || []);
+  for (const option of select.options) {
+    if (option.value === 'off') continue;
+    const missing = !available.has(option.value) && meeting.aiLinkProvider !== option.value;
+    option.disabled = missing;
+    option.textContent = missing ? `${AI_LINK_NAMES[option.value]} (not installed)` : AI_LINK_NAMES[option.value];
+  }
+  if (document.activeElement !== select) select.value = meeting.aiLinkProvider || 'off';
+  const on = Boolean(meeting.aiLinkProvider);
+  byId('ai-link-detail').textContent = on ? (meeting.aiLinkBusy ? `${meeting.aiLinkLabel} is reading…` : meeting.aiLinkLabel) : 'Off';
+  const banner = byId('ai-link-banner');
+  banner.hidden = !on;
+  banner.classList.toggle('busy', on && meeting.aiLinkBusy);
+  byId('ai-link-banner-text').textContent = on ? `Sending transcript to ${meeting.aiLinkLabel}` : '';
+  frame.classList.toggle('ai-linked', on);
+}
+
 function saveItems(items) { void action('items', JSON.stringify(items)).catch(() => {}); }
 
 function render(meeting) {
@@ -204,7 +227,8 @@ function render(meeting) {
   const commentary = byId('commentary');
   commentary.classList.toggle('on', meeting.autoCommentaryEnabled);
   commentary.setAttribute('aria-checked', String(meeting.autoCommentaryEnabled));
-  byId('commentary-detail').textContent = meeting.commentaryModel || 'Choose a local model';
+  byId('commentary-detail').textContent = meeting.aiLinkLabel ? `From ${meeting.aiLinkLabel}` : meeting.commentaryModel || 'Choose a local model';
+  renderAiLink(meeting);
   commentary.title = meeting.commentaryModel ? `Commentary with ${meeting.commentaryModel}` : 'Choose a local Ollama model in Meeting settings';
   const interval = byId('commentary-interval');
   const intervalSecs = String(meeting.autoCommentaryIntervalSecs);
@@ -221,7 +245,7 @@ function render(meeting) {
   frame.classList.toggle('translation-off', !meeting.translationActive && !meeting.translations.length);
   const language = meeting.translationLanguage || 'Translation';
   byId('translation-choice').textContent = language;
-  byId('status-strip').textContent = meeting.notice || meeting.translationNotice || '';
+  byId('status-strip').textContent = meeting.notice || meeting.aiLinkNotice || meeting.translationNotice || '';
   renderItems(meeting);
   renderTranscript(meeting);
   renderConversation(meeting);
@@ -266,6 +290,8 @@ for (const button of document.querySelectorAll('[data-language-choice]')) {
 byId('mic').addEventListener('click', () => { void action('mute-microphone').catch(() => {}); });
 byId('computer').addEventListener('click', () => { void action('mute-computer').catch(() => {}); });
 byId('commentary').addEventListener('click', () => { void action('commentary').catch(() => {}); });
+byId('ai-link').addEventListener('change', (event) => { void action('ai-link', event.target.value).catch(() => {}); });
+byId('ai-link-off').addEventListener('click', () => { void action('ai-link', 'off').catch(() => {}); });
 byId('hide').addEventListener('click', () => { void action('hide-companion').catch(() => {}); });
 byId('translation').addEventListener('click', () => { void action('translation').catch(() => {}); });
 byId('commentary-style').addEventListener('change', (event) => { void action('commentary-style', event.target.value).catch(() => {}); });

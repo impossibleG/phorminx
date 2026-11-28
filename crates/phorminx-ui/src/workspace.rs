@@ -129,6 +129,14 @@ pub struct WorkspaceSnapshot {
     pub auto_commentary_enabled: bool,
     pub auto_commentary_interval_secs: u32,
     pub auto_commentary_notice: String,
+    /// The AI this meeting is linked to ("claude" or "codex"); empty when off.
+    pub ai_link_provider: String,
+    /// "Claude" or "ChatGPT" while the link is on.
+    pub ai_link_label: String,
+    /// Which AI links this computer can use ("claude", "codex").
+    pub ai_link_available: Vec<String>,
+    pub ai_link_busy: bool,
+    pub ai_link_notice: String,
     pub commentary_style: String,
     /// The meeting plan in use: important items, instructions and briefing.
     pub plan_id: Option<i64>,
@@ -191,6 +199,9 @@ pub enum WorkspaceEvent {
     },
     SetAutoCommentary(bool),
     SetAutoCommentaryInterval(u32),
+    /// Link this meeting to Claude ("claude") or ChatGPT ("codex"), or turn
+    /// the link off (None).
+    SetAiLink(Option<String>),
     SaveTranslation {
         language: String,
         model: String,
