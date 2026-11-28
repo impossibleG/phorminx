@@ -312,3 +312,8 @@ img.missing{min-height:40px;min-width:80px;background:#22282c}
 :root[data-theme="light"] .side button.inv-nav-live::after{background:#815026}
 :root[data-theme="light"] .inv-live{box-shadow:none;animation:none}
 :root[data-theme="light"] .inv-play[aria-pressed="true"],:root[data-theme="light"] .record-list .inv-play.compact[aria-pressed="true"]{border-color:#815026;color:#815026}
+.inv-assistant-head select{margin-left:auto;max-width:150px;font-size:10px;padding:3px 5px;border:1px solid var(--inv-line);border-radius:5px;background:transparent;color:inherit}
+.inv-ai-link-banner{margin:0;padding:7px 14px;border-bottom:1px solid var(--inv-accent);background:color-mix(in srgb,var(--inv-accent) 14%,transparent);font-size:11px;font-weight:600}
+.inv-ai-link-banner[hidden]{display:none}
+.inv-message-from{display:block;font-size:9px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--inv-accent);margin-bottom:4px}
+#inv-provider.inv-linked{color:var(--inv-accent)}

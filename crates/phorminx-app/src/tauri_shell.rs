@@ -1528,6 +1528,7 @@ fn run_shell(
             crate::tauri_investigations::investigation_capture_clipboard,
             crate::tauri_investigations::investigation_voice,
             crate::tauri_investigations::investigation_assistant,
+            crate::tauri_investigations::investigation_ai_link,
             crate::tauri_investigations::investigation_capture_window,
             crate::tauri_investigations::investigation_capture_submit,
             crate::tauri_investigations::investigation_snip,
