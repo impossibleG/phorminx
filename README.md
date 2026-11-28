@@ -140,6 +140,11 @@ configured text/context to the selected provider or destination. These options
 are not a local-only privacy guarantee: remote providers may charge for usage
 and apply their own data policies. Review the destination before enabling them.
 
+The AI link (off by default, per meeting or investigation) sends meeting
+transcript text or investigation cards and questions to your own Claude or
+ChatGPT account through the Claude Code or Codex CLI, with a banner the whole
+time it is on ([ADR-023](docs/ADR-023-AI-LINK.md)).
+
 Meeting translation uses a separately selected local Ollama model. Originals
 remain available even if translation is unavailable or cannot keep up. Fresh
 settings recommend `nomic-embed-text:latest`; existing embedding selections and
@@ -205,6 +210,7 @@ covers the PowerShell starter bundle, model choices and meeting audio tips.
 - [Peer-to-peer messaging](docs/ADR-018-P2P-MESSAGING.md)
 - [Prompt library](docs/ADR-019-PROMPT-LIBRARY.md)
 - [Integrations and launcher groups](docs/ADR-021-INTEGRATIONS.md)
+- [AI link: Claude or ChatGPT per meeting and investigation](docs/ADR-023-AI-LINK.md)
 - [Recreating the README visuals](docs/features/CAPTURE.md)
 
 ## License

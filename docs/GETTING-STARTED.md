@@ -61,3 +61,35 @@ being transcribed a second time through the microphone. Meeting settings save
 the input and output devices separately for the next session. A configured,
 installed small local fallback model may retry a failed assistant response once;
 assistant failure never ends capture.
+
+## AI link: Claude or ChatGPT for one meeting or investigation
+
+A meeting or an investigation can get its own conversation in Claude or
+ChatGPT, which Phorminx wakes when something happens. It is off until you
+switch it on, and it is never needed: the local assistant keeps working
+without it.
+
+What you need: **Claude Code** (the `claude` command, or the Claude desktop
+app, which includes it) signed in with your Claude account, or the **Codex**
+app or CLI signed in with your ChatGPT account. The plain claude.ai and
+ChatGPT chat apps cannot be woken by another app, so Phorminx uses these two
+command-line tools. Only installed ones can be chosen.
+
+- **Meetings**: start the meeting, then choose **AI link → Claude** (or
+  ChatGPT) in the companion. A banner says "Sending transcript to Claude"
+  while it is on. Speech finished after you switched it on is sent at the
+  commentary interval, your typed questions go to the same conversation, and
+  when the meeting ends it is asked for a summary, decisions and action items.
+  Its replies appear in the Assistant pane labelled Claude or ChatGPT. Choose
+  **Off** or **Stop sending** to stop at once. Each meeting starts with the
+  link off; switching it on again later continues the same conversation.
+- **Investigations**: in the chat, change **Local assistant** to **Claude (AI
+  link)** or **ChatGPT (AI link)**. Your questions, with the investigation's
+  matching cards, go to that investigation's own conversation. Nothing is sent
+  until you ask.
+
+The AI runs without tools: it cannot read your files, run commands or browse.
+Audio, recognition and storage stay on your computer, but while a link is on
+the text it sends goes to Anthropic or OpenAI under your account's terms.
+Translation is not sent; it stays local. Details:
+[ADR-023](ADR-023-AI-LINK.md).
