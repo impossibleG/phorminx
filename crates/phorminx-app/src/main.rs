@@ -19,6 +19,7 @@ use phorminx_app::launcher_investigations::{
     InvestigationChoice, InvestigationPanel, InvestigationRequest, LauncherInvestigations,
 };
 use phorminx_app::launcher_messaging::LauncherMessaging;
+use phorminx_app::launcher_tree::{Fire, LauncherView, TreeChoice};
 use phorminx_app::lifecycle::{LifecycleLog, error_chain, profile_instance_scope};
 use phorminx_app::model::{
     ModelDownload, ModelDownloadEvent, identify_pinned_model, model_for_variant,
@@ -480,6 +481,26 @@ fn run() -> Result<()> {
         LauncherInvestigations::launcher_key(&launcher_taken_keys(&[], &launcher_layout));
     hotkey.set_investigations_slot(investigations_key);
     publish_investigation_keys(&hotkey, &launcher_investigations, investigation_panel);
+    // Integrations: apps that registered for a launcher panel. The service
+    // checks them in the background; the launcher only reads its last result.
+    let integrations = phorminx_app::integrations::Service::global(
+        settings_store
+            .path()
+            .parent()
+            .context("settings path has no parent directory")?,
+    );
+    integrations.start_background_refresh();
+    // The user's launcher tree: groups and actions on the free main keys.
+    let launcher_tree_store = phorminx_app::launcher_tree::Store::new(
+        settings_store
+            .path()
+            .parent()
+            .context("settings path has no parent directory")?,
+    );
+    let mut launcher_view = LauncherView::default();
+    // Keys pressed from the main panel to the group panel showing now.
+    let mut tree_path: Vec<u8> = Vec::new();
+    hotkey.set_tree_slots(&[], &[]);
     // A launcher voice note waiting for its dictation to start.
     let mut routed_voice: Option<i64> = None;
     let mut launcher_recording = false;
@@ -800,13 +821,29 @@ fn run() -> Result<()> {
                         &launcher_investigations,
                         investigation_panel,
                     );
+                    // Keys saved actions, Messages and Investigations show; the
+                    // launcher tree uses the rest.
+                    let fixed_rows = phorminx_app::launcher_tree::fixed_rows(
+                        &launcher_action_configs,
+                        &launcher_layout,
+                        investigations_key,
+                    );
+                    launcher_view = phorminx_app::launcher_tree::load_view(
+                        &launcher_tree_store,
+                        &integrations,
+                        &launcher_action_configs,
+                        &fixed_rows,
+                    );
+                    tree_path.clear();
+                    hotkey.set_tree_slots(&launcher_view.hook_slots(), &launcher_view.dead_slots());
+                    // Fresh results for the next opening; never waited on here.
+                    integrations.refresh_async();
                     overlay.set_launcher_contacts(None)?;
+                    overlay.set_launcher_dimmed(launcher_view.dead_slots());
                     overlay.set_launcher_actions(
-                        launcher_action_configs
-                            .iter()
-                            .filter_map(|a| a.launcher_slot.map(|slot| (slot, a.name.clone())))
-                            .chain(launcher_layout.main_rows())
-                            .chain(investigations_key.map(|key| (key, "Investigations".to_owned())))
+                        fixed_rows
+                            .into_iter()
+                            .chain(launcher_view.main_rows())
                             .collect(),
                     )?;
                     // The hook already armed selection atomically. Reopening it
@@ -940,11 +977,80 @@ fn run() -> Result<()> {
                     _ => Err(RecvTimeoutError::Timeout),
                 }
             }
+            Ok(HoldEvent::LauncherTreePanel(slot)) => {
+                // The hook keeps the launcher open as this group's panel.
+                tree_path = vec![slot];
+                if show_tree_panel(&hotkey, &overlay, &launcher_view, &tree_path)? {
+                    overlay.set(launcher_overlay_status(&settings))?;
+                } else {
+                    tree_path.clear();
+                    hotkey.set_launcher_open(false)?;
+                    launcher_open = false;
+                    overlay.set(OverlayStatus::Hidden)?;
+                    overlay.set_launcher_panel(None)?;
+                }
+                Err(RecvTimeoutError::Timeout)
+            }
+            Ok(HoldEvent::LauncherTreeBack) => {
+                // Up one level; from a group on the main panel, the main panel.
+                tree_path.pop();
+                if tree_path.is_empty() {
+                    overlay.set_launcher_panel(None)?;
+                } else if !show_tree_panel(&hotkey, &overlay, &launcher_view, &tree_path)? {
+                    tree_path.clear();
+                    hotkey.set_launcher_open(false)?;
+                    launcher_open = false;
+                    overlay.set(OverlayStatus::Hidden)?;
+                    overlay.set_launcher_panel(None)?;
+                }
+                Err(RecvTimeoutError::Timeout)
+            }
+            Ok(HoldEvent::LauncherTreeKey { key, panel_open }) => {
+                let choice = launcher_view.choice(&tree_path, key);
+                let mut opened = false;
+                if choice == TreeChoice::OpenGroup && panel_open {
+                    tree_path.push(key);
+                    opened = show_tree_panel(&hotkey, &overlay, &launcher_view, &tree_path)?;
+                }
+                if !opened {
+                    tree_path.clear();
+                    hotkey.set_launcher_open(false)?;
+                    launcher_open = false;
+                    overlay.set(OverlayStatus::Hidden)?;
+                    overlay.set_launcher_panel(None)?;
+                    if let TreeChoice::Fire(fire) = choice
+                        && let Some(control) = tree_control(fire, &launcher_action_configs)
+                    {
+                        send_tree_control(product_shell.as_ref(), control)?;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout)
+            }
             Ok(action @ (HoldEvent::LauncherMeetings | HoldEvent::LauncherAction(_))) => {
                 hotkey.set_launcher_open(false)?;
                 launcher_open = false;
                 overlay.set(OverlayStatus::Hidden)?;
-                if let Some(shell) = product_shell.as_ref() {
+                // A tree action on the main panel: integration actions run even
+                // without a main window.
+                let tree_fire = match action {
+                    HoldEvent::LauncherAction(slot)
+                        if slot != 0
+                            && !launcher_action_configs
+                                .iter()
+                                .any(|a| a.launcher_slot == Some(slot)) =>
+                    {
+                        match launcher_view.root_choice(slot) {
+                            Some(TreeChoice::Fire(fire)) => {
+                                tree_control(fire, &launcher_action_configs)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(control) = tree_fire {
+                    send_tree_control(product_shell.as_ref(), control)?;
+                } else if let Some(shell) = product_shell.as_ref() {
                     let control = match action {
                         HoldEvent::LauncherAction(0) => Some(ProductShellControl::Feedback),
                         HoldEvent::LauncherAction(slot) => launcher_action_configs
@@ -1119,6 +1225,9 @@ fn run() -> Result<()> {
                 | HoldEvent::LauncherContact(_)
                 | HoldEvent::LauncherInvestigations
                 | HoldEvent::LauncherInvestigation { .. }
+                | HoldEvent::LauncherTreePanel(_)
+                | HoldEvent::LauncherTreeKey { .. }
+                | HoldEvent::LauncherTreeBack
                 | HoldEvent::LauncherDismissed,
             ) => unreachable!("launcher events are normalized above"),
             Err(RecvTimeoutError::Disconnected) => {
@@ -2219,8 +2328,86 @@ fn show_investigation_panel(
         title: launcher.title(panel),
         hint: launcher.hint(panel).to_owned(),
         rows: launcher.rows(panel),
+        dimmed: Vec::new(),
     }))?;
     Ok(())
+}
+
+/// Tells the hook which keys the group panel at `path` answers to, then
+/// shows it. False when that group is not on the launcher (any more).
+fn show_tree_panel(
+    hotkey: &GlobalHoldHotkey,
+    overlay: &StatusOverlay,
+    launcher: &LauncherView,
+    path: &[u8],
+) -> Result<bool> {
+    let Some(panel) = launcher.panel(path) else {
+        return Ok(false);
+    };
+    hotkey.set_tree_panel_keys(path, &panel.keys, &panel.stay);
+    overlay.set_launcher_panel(Some(phorminx_windows::LauncherPanel {
+        title: panel.title,
+        hint: panel.hint,
+        rows: panel.rows,
+        dimmed: panel.dimmed,
+    }))?;
+    Ok(true)
+}
+
+/// What a live tree action asks the main window to do. A saved HTTP action
+/// starts exactly like its own launcher key.
+fn tree_control(
+    fire: Fire,
+    actions: &[phorminx_assistant::ActionConfig],
+) -> Option<ProductShellControl> {
+    match fire {
+        Fire::Integration {
+            app_id,
+            app_name,
+            action_id,
+        } => Some(ProductShellControl::IntegrationTrigger {
+            app_id,
+            app_name,
+            action_id,
+        }),
+        Fire::HttpAction { id } => actions
+            .iter()
+            .find(|action| action.id == id)
+            .cloned()
+            .map(ProductShellControl::TriggerAction),
+    }
+}
+
+fn send_tree_control(shell: Option<&ProductShell>, control: ProductShellControl) -> Result<()> {
+    match (shell, control) {
+        (Some(shell), control) => shell.send(control).map_err(anyhow::Error::msg),
+        // No main window: integration actions run anyway, without a toast.
+        (None, control @ ProductShellControl::IntegrationTrigger { .. }) => {
+            run_integration_trigger_quietly(control);
+            Ok(())
+        }
+        (None, _) => Ok(()),
+    }
+}
+
+/// Runs an integration action off the event loop when no shell can show
+/// its outcome.
+fn run_integration_trigger_quietly(request: ProductShellControl) {
+    let ProductShellControl::IntegrationTrigger {
+        app_id, action_id, ..
+    } = request
+    else {
+        return;
+    };
+    let _ = thread::Builder::new()
+        .name("phorminx-integration-trigger".into())
+        .spawn(move || {
+            if let Some(service) = phorminx_app::integrations::Service::try_global()
+                && let Err(error) = service.trigger(&app_id, &action_id)
+            {
+                eprintln!("integration_trigger app={app_id} failed: {error}");
+            }
+        });
 }
 
 fn launcher_overlay_status(settings: &Settings) -> OverlayStatus {

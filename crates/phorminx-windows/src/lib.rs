@@ -29,6 +29,8 @@ mod overlay;
 #[cfg(windows)]
 mod performance;
 #[cfg(windows)]
+mod process;
+#[cfg(windows)]
 mod profile_window;
 mod replace;
 #[cfg(windows)]
@@ -94,6 +96,8 @@ pub use performance::{
     host_external_cpu_busy_per_mille, host_resource_snapshot, vulkan_driver_manifests,
     windows_system_directory,
 };
+#[cfg(windows)]
+pub use process::process_is_running;
 #[cfg(windows)]
 pub use profile_window::{
     ProfileFormatting, ProfileInsertion, ProfileItem, ProfileWindow, ProfileWindowError,

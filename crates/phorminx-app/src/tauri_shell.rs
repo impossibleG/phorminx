@@ -1477,6 +1477,14 @@ fn run_shell(
         .invoke_handler(tauri::generate_handler![
             crate::tauri_keep_awake::keep_awake_snapshot,
             crate::tauri_keep_awake::keep_awake_set,
+            crate::tauri_integrations::integrations_list,
+            crate::tauri_integrations::integrations_pair,
+            crate::tauri_integrations::integrations_cancel_pair,
+            crate::tauri_integrations::integrations_approve,
+            crate::tauri_integrations::integrations_set_enabled,
+            crate::tauri_integrations::integrations_remove,
+            crate::tauri_launcher::launcher_tree_get,
+            crate::tauri_launcher::launcher_tree_edit,
             crate::tauri_meetings::meeting_snapshot,
             crate::tauri_meetings::meeting_actions,
             crate::tauri_meetings::meeting_save_action,
@@ -1627,6 +1635,11 @@ fn run_shell(
                 }
             }
             let handle = app.handle().clone();
+            if let Some(profile) = app.state::<HostState>().store.path().parent() {
+                // Shared with the launcher, which may have created it first.
+                crate::integrations::Service::global(profile).start_background_refresh();
+                crate::tauri_integrations::spawn_arrival_notices(handle.clone());
+            }
             crate::tauri_investigations::install_quick_capture(&handle);
             crate::tauri_meeting_plans::spawn_reminders(handle.clone());
             app.state::<MessagingHost>()
@@ -1874,6 +1887,13 @@ fn control_loop(
             }
             ProductShellControl::Investigation(request) => {
                 crate::tauri_investigations::launcher_request(&app, request);
+            }
+            ProductShellControl::IntegrationTrigger {
+                app_id,
+                app_name,
+                action_id,
+            } => {
+                crate::tauri_integrations::launcher_trigger(&app, app_id, app_name, action_id);
             }
             ProductShellControl::Quit => {
                 app.exit(0);
