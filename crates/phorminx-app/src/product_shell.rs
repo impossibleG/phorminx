@@ -80,6 +80,13 @@ pub enum ProductShellControl {
     OpenMessages,
     /// Investigations work from the launcher's investigations panel.
     Investigation(crate::launcher_investigations::InvestigationRequest),
+    /// Run an approved integration action (an empty POST to the app) and
+    /// confirm the outcome with a short toast.
+    IntegrationTrigger {
+        app_id: String,
+        app_name: String,
+        action_id: String,
+    },
     Quit,
 }
 
@@ -2171,6 +2178,17 @@ impl eframe::App for ProductShellApp {
                         "Investigations are available in the new Phorminx window.".into(),
                     );
                     self.refresh();
+                }
+                ProductShellControl::IntegrationTrigger {
+                    app_id, action_id, ..
+                } => {
+                    if let Some(service) = crate::integrations::Service::try_global() {
+                        let _ = std::thread::Builder::new()
+                            .name("phorminx-integration-trigger".into())
+                            .spawn(move || {
+                                let _ = service.trigger(&app_id, &action_id);
+                            });
+                    }
                 }
                 ProductShellControl::Quit => {
                     let _ = phorminx_windows::set_global_shortcut_capture(false);

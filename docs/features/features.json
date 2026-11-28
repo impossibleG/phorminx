@@ -120,6 +120,15 @@
       "showOnSite": true
     },
     {
+      "id": "launcher",
+      "order": 78,
+      "title": "Launcher and integrations",
+      "tagline": "Your own keys, groups and app actions, one press away.",
+      "body": "Arrange launcher keys 3 to 9 yourself: put a saved Action on a key, or a group that opens its own panel, with groups inside groups. Apps on your PC that support Phorminx Integrations can add actions such as Lock after you pair them and approve each one; pressing it sends only the action, never your voice or text. Backspace goes back a level, Esc closes.",
+      "since": "0.2.6",
+      "showOnSite": true
+    },
+    {
       "id": "more",
       "order": 80,
       "title": "And also",

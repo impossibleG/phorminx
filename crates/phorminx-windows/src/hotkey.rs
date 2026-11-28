@@ -1,7 +1,7 @@
 use crate::shortcut::{ALT, CTRL, SHIFT, WIN};
 use crate::{Shortcut, ShortcutBindings, TargetSnapshot};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
@@ -25,6 +25,20 @@ static INVESTIGATIONS_SLOT: AtomicU8 = AtomicU8::new(0);
 /// Investigations panel keys: bits 0-9 are keys that do something, bits 16-25
 /// keys that keep the panel open (picking an investigation, Switch).
 static INVESTIGATION_KEYS: AtomicU32 = AtomicU32::new(0);
+/// Launcher tree (user groups): bits 3-9 are main-panel keys that open a
+/// group panel.
+static TREE_SLOTS: AtomicU32 = AtomicU32::new(0);
+/// Bits 3-9: main-panel keys whose entry is unavailable now. They are
+/// swallowed and the launcher stays open.
+static TREE_DEAD_SLOTS: AtomicU32 = AtomicU32::new(0);
+/// The panel mask (same layout as INVESTIGATION_KEYS) each root group opens
+/// with, so a fast key after it is judged before the app catches up.
+static TREE_SLOT_KEYS: [AtomicU32; 10] = [const { AtomicU32::new(0) }; 10];
+/// The group panel the app showed last: high 32 bits the path it belongs to
+/// (`tree_path_id`), low 32 bits its mask. The hook uses it only while its
+/// own path matches, so a fast key in a panel the app has not shown yet is
+/// swallowed rather than guessed.
+static TREE_KEYS: AtomicU64 = AtomicU64::new(0);
 const WM_COMMAND: u32 = WM_APP + 1;
 const WM_CHOOSE: u32 = WM_APP + 2;
 const WM_STOP: u32 = WM_APP + 3;
@@ -57,6 +71,18 @@ pub enum HoldEvent {
         key: u8,
         panel_open: bool,
     },
+    /// A main-panel key holding a group was chosen; the launcher stays open
+    /// as that group's panel.
+    LauncherTreePanel(u8),
+    /// A key (1-9) in a group panel. `panel_open` says whether the hook kept
+    /// the launcher open for it (it opens a nested group).
+    LauncherTreeKey {
+        key: u8,
+        panel_open: bool,
+    },
+    /// Backspace in a group panel: up one level (to the main panel from a
+    /// group on the main panel).
+    LauncherTreeBack,
     LauncherDismissed,
 }
 enum Command {
@@ -158,6 +184,17 @@ impl GlobalHoldHotkey {
     pub fn set_investigation_panel_keys(&self, keys: &[u8], stay_open: &[u8]) {
         INVESTIGATION_KEYS.store(investigation_key_mask(keys, stay_open), Ordering::Release);
     }
+    /// Main-panel keys (3-9) holding a group, each with the keys its panel
+    /// answers to and those that open a nested group, and the main-panel keys
+    /// whose entry does nothing now.
+    pub fn set_tree_slots(&self, slots: &[(u8, Vec<u8>, Vec<u8>)], dead: &[u8]) {
+        publish_tree_slots(slots, dead);
+    }
+    /// Keys the group panel at `path` answers to. Published before the panel
+    /// shows.
+    pub fn set_tree_panel_keys(&self, path: &[u8], keys: &[u8], stay_open: &[u8]) {
+        publish_tree_panel(path, keys, stay_open);
+    }
     fn command(&self, command: Command) -> Result<(), HotkeyError> {
         self.commands
             .send(command)
@@ -210,6 +247,39 @@ fn investigation_key_mask(keys: &[u8], stay_open: &[u8]) -> u32 {
             .fold(0u32, |mask, key| mask | 1 << key)
     };
     bits(keys) | (bits(stay_open) & bits(keys)) << 16
+}
+fn publish_tree_slots(slots: &[(u8, Vec<u8>, Vec<u8>)], dead: &[u8]) {
+    let mut mask = 0u32;
+    for (slot, cell) in TREE_SLOT_KEYS.iter().enumerate() {
+        match slots.iter().find(|(key, _, _)| usize::from(*key) == slot) {
+            Some((key, keys, stay)) if (3..=9).contains(key) => {
+                mask |= 1 << key;
+                cell.store(investigation_key_mask(keys, stay), Ordering::Release);
+            }
+            _ => cell.store(0, Ordering::Release),
+        }
+    }
+    let dead = dead
+        .iter()
+        .filter(|key| (3..=9).contains(*key))
+        .fold(0u32, |bits, key| bits | 1 << key)
+        & !mask;
+    TREE_SLOTS.store(mask, Ordering::Release);
+    TREE_DEAD_SLOTS.store(dead, Ordering::Release);
+}
+fn publish_tree_panel(path: &[u8], keys: &[u8], stay_open: &[u8]) {
+    let mask = investigation_key_mask(keys, stay_open);
+    TREE_KEYS.store(
+        (u64::from(tree_path_id(path)) << 32) | u64::from(mask),
+        Ordering::Release,
+    );
+}
+/// A number naming a path of keys 1-9 (distinct paths, distinct numbers; 0
+/// for none). Paths are at most a few keys long.
+fn tree_path_id(path: &[u8]) -> u32 {
+    path.iter().take(9).fold(0u32, |id, key| {
+        id.wrapping_mul(10).wrapping_add(u32::from(*key))
+    })
 }
 fn publish_activation_keys(bindings: ShortcutBindings) {
     ACTIVATION_KEYS.store(
@@ -273,6 +343,18 @@ impl HookState {
                     panel_open: self.keyboard.launcher_open,
                 }
             }
+            KeyAction::TreePanel(slot) => {
+                self.launcher_target = None;
+                HoldEvent::LauncherTreePanel(slot)
+            }
+            KeyAction::TreeKey(key) => {
+                self.launcher_target = None;
+                HoldEvent::LauncherTreeKey {
+                    key,
+                    panel_open: self.keyboard.launcher_open,
+                }
+            }
+            KeyAction::TreeBack => HoldEvent::LauncherTreeBack,
             KeyAction::Dismiss => {
                 self.launcher_target = None;
                 HoldEvent::LauncherDismissed
@@ -355,6 +437,7 @@ unsafe fn install_and_run(
                     .is_none_or(|target| target.is_current());
                 state.keyboard.messaging_slot = MESSAGING_SLOT.load(Ordering::Acquire);
                 state.keyboard.load_investigation_keys();
+                state.keyboard.load_tree_keys();
                 let choice = match message.wParam.0 {
                     1..=9 if state.keyboard.contacts_mode => {
                         KeyAction::Contact(message.wParam.0 as u8)
@@ -367,6 +450,12 @@ unsafe fn install_and_run(
                         KeyAction::InvestigationKey(key as u8)
                     }
                     _ if state.keyboard.investigations_mode => return,
+                    key @ 0..=9
+                        if state.keyboard.tree_mode && state.keyboard.tree_key_valid(key as u8) =>
+                    {
+                        KeyAction::TreeKey(key as u8)
+                    }
+                    _ if state.keyboard.tree_mode => return,
                     0 => KeyAction::Action(0),
                     1 => KeyAction::Choose,
                     2 => KeyAction::Meetings,
@@ -397,6 +486,7 @@ unsafe extern "system" fn keyboard_callback(code: i32, wparam: WPARAM, lparam: L
                 state.keyboard.suspended = CAPTURE_SUSPENDED.load(Ordering::Acquire);
                 state.keyboard.messaging_slot = MESSAGING_SLOT.load(Ordering::Acquire);
                 state.keyboard.load_investigation_keys();
+                state.keyboard.load_tree_keys();
                 if state.keyboard.suspended {
                     state.keyboard.close_launcher();
                 }
@@ -435,6 +525,9 @@ enum KeyAction {
     Contact(u8),
     Investigations,
     InvestigationKey(u8),
+    TreePanel(u8),
+    TreeKey(u8),
+    TreeBack,
     Dismiss,
 }
 struct KeyboardState {
@@ -451,6 +544,13 @@ struct KeyboardState {
     investigations_mode: bool,
     investigations_slot: u8,
     investigation_keys: u32,
+    /// In a group panel of the launcher tree; `tree_path` is the keys
+    /// pressed from the main panel to get there.
+    tree_mode: bool,
+    tree_path: Vec<u8>,
+    tree_slots: u32,
+    tree_dead: u32,
+    tree_keys: u64,
 }
 impl KeyboardState {
     fn new(bindings: ShortcutBindings) -> Self {
@@ -468,6 +568,11 @@ impl KeyboardState {
             investigations_mode: false,
             investigations_slot: 0,
             investigation_keys: 0,
+            tree_mode: false,
+            tree_path: Vec::new(),
+            tree_slots: 0,
+            tree_dead: 0,
+            tree_keys: 0,
         }
     }
     fn close_launcher(&mut self) {
@@ -475,6 +580,42 @@ impl KeyboardState {
         self.pending_choice = None;
         self.contacts_mode = false;
         self.investigations_mode = false;
+        self.tree_mode = false;
+        self.tree_path.clear();
+    }
+    fn load_tree_keys(&mut self) {
+        self.tree_slots = TREE_SLOTS.load(Ordering::Acquire);
+        self.tree_dead = TREE_DEAD_SLOTS.load(Ordering::Acquire);
+        self.tree_keys = TREE_KEYS.load(Ordering::Acquire);
+    }
+    /// The mask of the group panel at the hook's path: what the app published
+    /// for exactly this path, else (for a group on the main panel) the mask
+    /// published with the slots, else nothing.
+    fn tree_mask(&self) -> u32 {
+        if self.tree_path.is_empty() {
+            return 0;
+        }
+        if (self.tree_keys >> 32) as u32 == tree_path_id(&self.tree_path) {
+            return self.tree_keys as u32;
+        }
+        match self.tree_path.as_slice() {
+            [slot] => TREE_SLOT_KEYS
+                .get(usize::from(*slot))
+                .map_or(0, |cell| cell.load(Ordering::Acquire)),
+            _ => 0,
+        }
+    }
+    fn tree_key_valid(&self, key: u8) -> bool {
+        key <= 9 && self.tree_mask() & 1 << key != 0
+    }
+    fn tree_key_stays(&self, key: u8) -> bool {
+        key <= 9 && self.tree_mask() & 1 << (key + 16) != 0
+    }
+    fn is_tree_slot(&self, slot: u8) -> bool {
+        (3..=9).contains(&slot) && self.tree_slots & 1 << slot != 0
+    }
+    fn is_dead_slot(&self, slot: u8) -> bool {
+        (3..=9).contains(&slot) && self.tree_dead & 1 << slot != 0
     }
     fn load_investigation_keys(&mut self) {
         self.investigations_slot = INVESTIGATIONS_SLOT.load(Ordering::Acquire);
@@ -489,7 +630,7 @@ impl KeyboardState {
     /// The messaging and investigations keys turn the open launcher into
     /// their panel instead of closing it.
     fn panel_choice(&self, choice: KeyAction) -> KeyAction {
-        let in_panel = self.contacts_mode || self.investigations_mode;
+        let in_panel = self.contacts_mode || self.investigations_mode || self.tree_mode;
         match choice {
             KeyAction::Action(slot) if !in_panel && slot != 0 && slot == self.messaging_slot => {
                 KeyAction::Contacts
@@ -498,6 +639,9 @@ impl KeyboardState {
                 if !in_panel && slot != 0 && slot == self.investigations_slot =>
             {
                 KeyAction::Investigations
+            }
+            KeyAction::Action(slot) if !in_panel && self.is_tree_slot(slot) => {
+                KeyAction::TreePanel(slot)
             }
             other => other,
         }
@@ -517,6 +661,22 @@ impl KeyboardState {
             KeyAction::InvestigationKey(key) if self.investigation_key_stays(key) => {
                 self.pending_choice = None;
             }
+            KeyAction::TreePanel(slot) => {
+                self.pending_choice = None;
+                self.tree_mode = true;
+                self.tree_path = vec![slot];
+            }
+            KeyAction::TreeKey(key) if self.tree_key_stays(key) => {
+                // A nested group: its keys arrive from the app for the new
+                // path; until then every digit is swallowed.
+                self.pending_choice = None;
+                self.tree_path.push(key);
+            }
+            KeyAction::TreeBack => {
+                self.pending_choice = None;
+                self.tree_path.pop();
+                self.tree_mode = !self.tree_path.is_empty();
+            }
             _ => {
                 self.close_launcher();
                 self.busy = choice == KeyAction::Choose;
@@ -532,6 +692,9 @@ impl KeyboardState {
         if !target_current {
             self.close_launcher();
             return Some(KeyAction::Dismiss);
+        }
+        if matches!(choice, KeyAction::Action(slot) if self.is_dead_slot(slot)) {
+            return None;
         }
         self.finish_choice(choice);
         Some(choice)
@@ -620,6 +783,36 @@ impl KeyboardState {
             self.finish_choice(choice);
             return (true, Some(choice));
         }
+        if self.launcher_open
+            && self.tree_mode
+            && matches!(key, 0x30..=0x39 | 0x60..=0x69 | 0x0d | 0x1b | 0x08)
+        {
+            self.consumed[index] = true;
+            let digit = match key {
+                0x1b => {
+                    self.close_launcher();
+                    return (true, Some(KeyAction::Dismiss));
+                }
+                0x08 => {
+                    self.finish_choice(KeyAction::TreeBack);
+                    return (true, Some(KeyAction::TreeBack));
+                }
+                0x30..=0x39 => (key - 0x30) as u8,
+                0x60..=0x69 => (key - 0x60) as u8,
+                // Enter picks nothing here; swallow it like unused digits.
+                _ => return (true, None),
+            };
+            if !self.tree_key_valid(digit) {
+                return (true, None);
+            }
+            let choice = KeyAction::TreeKey(digit);
+            if modifiers != 0 {
+                self.pending_choice = Some(choice);
+                return (true, None);
+            }
+            self.finish_choice(choice);
+            return (true, Some(choice));
+        }
         if self.launcher_open && matches!(key, 0x30..=0x39 | 0x60..=0x69 | 0x0d | 0x1b) {
             let choice = match key {
                 0x1b => KeyAction::Dismiss,
@@ -632,6 +825,11 @@ impl KeyboardState {
             };
             let choice = self.panel_choice(choice);
             self.consumed[index] = true;
+            if matches!(choice, KeyAction::Action(slot) if self.is_dead_slot(slot)) {
+                // An entry that is unavailable now: nothing happens and the
+                // launcher stays open.
+                return (true, None);
+            }
             if modifiers != 0 && key != 0x1b {
                 self.pending_choice = Some(choice);
                 return (true, None);
@@ -1125,5 +1323,138 @@ mod tests {
         let mut state = investigations_state(&[1], &[]);
         state.messaging_slot = 3;
         assert_eq!(state.input(0x34, true), (true, Some(KeyAction::Action(4))));
+    }
+
+    fn press(state: &mut KeyboardState, key: u32) -> (bool, Option<KeyAction>) {
+        let result = state.input(key, true);
+        state.input(key, false);
+        result
+    }
+
+    fn open_launcher() -> KeyboardState {
+        let mut state = KeyboardState::new(ShortcutBindings::default());
+        state.launcher_open = true;
+        state.load_tree_keys();
+        state
+    }
+
+    /// The launcher tree publishes through statics; one test owns them so
+    /// parallel tests never see each other's panels.
+    #[test]
+    fn tree_panels_open_nest_go_back_close_and_never_leak_keys() {
+        // Key 5 holds a group: 1 fires an action, 2 opens a nested group.
+        // Key 6 holds an entry that is unavailable now.
+        publish_tree_slots(&[(5, vec![1, 2], vec![2])], &[6]);
+
+        let mut state = open_launcher();
+        assert_eq!(
+            press(&mut state, 0x35),
+            (true, Some(KeyAction::TreePanel(5)))
+        );
+        assert!(state.launcher_open && state.tree_mode);
+        assert_eq!(state.tree_path, vec![5]);
+        // Unused digits and Enter are swallowed; 1 and 2 never start
+        // dictation or meetings here.
+        assert_eq!(press(&mut state, 0x33), (true, None));
+        assert_eq!(press(&mut state, 0x0d), (true, None));
+        // A nested group keeps the launcher open; until the app publishes
+        // that panel every digit is swallowed rather than guessed.
+        assert_eq!(press(&mut state, 0x62), (true, Some(KeyAction::TreeKey(2))));
+        assert!(state.launcher_open && state.tree_mode);
+        assert_eq!(state.tree_path, vec![5, 2]);
+        assert_eq!(press(&mut state, 0x31), (true, None));
+        // Keys published for another path are not used here either.
+        publish_tree_panel(&[5, 1], &[1, 2, 3, 4], &[]);
+        state.load_tree_keys();
+        assert_eq!(press(&mut state, 0x34), (true, None));
+        // The app shows the nested group: 1 acts, 3 opens a third level.
+        publish_tree_panel(&[5, 2], &[1, 3], &[3]);
+        state.load_tree_keys();
+        assert_eq!(press(&mut state, 0x33), (true, Some(KeyAction::TreeKey(3))));
+        assert_eq!(state.tree_path, vec![5, 2, 3]);
+        // Backspace goes up one level, where the published keys apply again.
+        assert_eq!(press(&mut state, 0x08), (true, Some(KeyAction::TreeBack)));
+        assert_eq!(state.tree_path, vec![5, 2]);
+        assert!(state.launcher_open && state.tree_mode);
+        assert_eq!(press(&mut state, 0x31), (true, Some(KeyAction::TreeKey(1))));
+        assert!(!state.launcher_open && !state.tree_mode && !state.busy);
+        assert!(state.tree_path.is_empty());
+
+        // Back to the first level uses the keys published with the slots.
+        let mut state = open_launcher();
+        press(&mut state, 0x35);
+        press(&mut state, 0x32);
+        assert_eq!(press(&mut state, 0x08), (true, Some(KeyAction::TreeBack)));
+        assert_eq!(state.tree_path, vec![5]);
+        assert_eq!(press(&mut state, 0x61), (true, Some(KeyAction::TreeKey(1))));
+        assert!(!state.launcher_open);
+
+        // Backspace on the first level returns to the main panel, where the
+        // main keys mean what they always do.
+        let mut state = open_launcher();
+        press(&mut state, 0x35);
+        assert_eq!(press(&mut state, 0x08), (true, Some(KeyAction::TreeBack)));
+        assert!(state.launcher_open && !state.tree_mode && state.tree_path.is_empty());
+        assert_eq!(press(&mut state, 0x34), (true, Some(KeyAction::Action(4))));
+        assert!(!state.launcher_open);
+
+        // Escape closes from any depth; reopening starts on the main panel.
+        let mut state = open_launcher();
+        press(&mut state, 0x35);
+        press(&mut state, 0x32);
+        assert_eq!(press(&mut state, 0x1b), (true, Some(KeyAction::Dismiss)));
+        assert!(!state.launcher_open && !state.tree_mode && state.tree_path.is_empty());
+        state.launcher_open = true;
+        assert_eq!(
+            press(&mut state, 0x35),
+            (true, Some(KeyAction::TreePanel(5)))
+        );
+        assert_eq!(state.tree_path, vec![5]);
+
+        // Backspace outside a group panel is left to the focused window.
+        let mut state = open_launcher();
+        assert_eq!(state.input(0x08, true), (false, None));
+
+        // An unavailable entry on the main panel does nothing and keeps the
+        // launcher open, by key and by click.
+        let mut state = open_launcher();
+        assert_eq!(press(&mut state, 0x36), (true, None));
+        assert!(state.launcher_open);
+        assert_eq!(state.click_choice(true, KeyAction::Action(6)), None);
+        assert!(state.launcher_open);
+
+        // Clicks follow the same rules.
+        let mut state = open_launcher();
+        assert_eq!(
+            state.click_choice(true, KeyAction::Action(5)),
+            Some(KeyAction::TreePanel(5))
+        );
+        assert_eq!(
+            state.click_choice(true, KeyAction::TreeKey(2)),
+            Some(KeyAction::TreeKey(2))
+        );
+        assert!(state.launcher_open);
+        assert_eq!(state.tree_path, vec![5, 2]);
+
+        // Other panels keep their own keys.
+        let mut state = open_launcher();
+        state.messaging_slot = 3;
+        assert_eq!(press(&mut state, 0x33), (true, Some(KeyAction::Contacts)));
+        assert_eq!(state.input(0x35, true), (true, Some(KeyAction::Contact(5))));
+
+        // Clearing the slots turns 5 and 6 back into plain action keys.
+        publish_tree_slots(&[], &[]);
+        let mut state = open_launcher();
+        assert_eq!(state.input(0x35, true), (true, Some(KeyAction::Action(5))));
+        let mut state = open_launcher();
+        assert_eq!(state.input(0x36, true), (true, Some(KeyAction::Action(6))));
+    }
+
+    #[test]
+    fn tree_paths_have_distinct_ids() {
+        assert_eq!(tree_path_id(&[]), 0);
+        assert_ne!(tree_path_id(&[5, 2]), tree_path_id(&[5, 2, 1]));
+        assert_ne!(tree_path_id(&[5, 2]), tree_path_id(&[2, 5]));
+        assert_eq!(tree_path_id(&[5, 2, 3]), 523);
     }
 }

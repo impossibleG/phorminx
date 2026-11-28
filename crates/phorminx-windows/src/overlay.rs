@@ -133,6 +133,8 @@ pub struct LauncherPanel {
     pub title: String,
     pub hint: String,
     pub rows: Vec<(u8, String)>,
+    /// Keys whose row is shown greyed: it does nothing now.
+    pub dimmed: Vec<u8>,
 }
 /// The second panel shown instead of the main one; `None` shows the main panel.
 type LauncherContacts = Arc<Mutex<Option<LauncherPanel>>>;
@@ -141,6 +143,8 @@ pub struct StatusOverlay {
     window_bits: usize,
     thread: Option<JoinHandle<()>>,
     launcher_actions: Arc<Mutex<Vec<(u8, String)>>>,
+    /// Main-panel keys shown greyed.
+    launcher_dimmed: Arc<Mutex<Vec<u8>>>,
     extras: Arc<Mutex<OverlayExtras>>,
     events: mpsc::Receiver<OverlayEvent>,
     launcher_contacts: LauncherContacts,
@@ -158,6 +162,8 @@ impl StatusOverlay {
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let launcher_actions = Arc::new(Mutex::new(Vec::new()));
         let thread_actions = launcher_actions.clone();
+        let launcher_dimmed = Arc::new(Mutex::new(Vec::new()));
+        let thread_dimmed = launcher_dimmed.clone();
         let extras = Arc::new(Mutex::new(OverlayExtras::default()));
         let thread_extras = extras.clone();
         let (event_tx, events) = mpsc::channel();
@@ -168,7 +174,7 @@ impl StatusOverlay {
             .spawn(move || {
                 run_overlay(
                     ready_tx,
-                    thread_actions,
+                    (thread_actions, thread_dimmed),
                     thread_extras,
                     event_tx,
                     thread_contacts,
@@ -195,6 +201,7 @@ impl StatusOverlay {
             window_bits,
             thread: Some(thread),
             launcher_actions,
+            launcher_dimmed,
             extras,
             events,
             launcher_contacts,
@@ -276,6 +283,15 @@ impl StatusOverlay {
 
     /// Only public action names and assigned keys cross into this overlay thread.
     /// Credentials, endpoints, prompts, and transcript text are never supplied.
+    /// Main-panel keys to show greyed (entries that do nothing now). Takes
+    /// effect with the next `set_launcher_actions`.
+    pub fn set_launcher_dimmed(&self, keys: Vec<u8>) {
+        *self
+            .launcher_dimmed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
     pub fn set_launcher_actions(&self, actions: Vec<(u8, String)>) -> Result<(), OverlayError> {
         *self
             .launcher_actions
@@ -303,6 +319,7 @@ impl StatusOverlay {
             title: "MESSAGES".into(),
             hint: "Choose who to message".into(),
             rows: contact_panel_rows(clean_contact_rows(contacts)),
+            dimmed: Vec::new(),
         }))
     }
 
@@ -362,7 +379,10 @@ struct WindowState {
     timer_id: usize,
     next_timer_id: usize,
     launcher_actions: Arc<Mutex<Vec<(u8, String)>>>,
+    launcher_main_dimmed: Arc<Mutex<Vec<u8>>>,
     launcher_contacts: LauncherContacts,
+    /// Keys of `launcher_rows` shown greyed.
+    launcher_dimmed: Vec<u8>,
     /// Title and hint of the second panel being shown, if any.
     panel_text: Option<(String, String)>,
     /// Snapshot used for both painting and hit testing. A changed configuration
@@ -375,9 +395,11 @@ struct WindowState {
     events: mpsc::Sender<OverlayEvent>,
 }
 
+type LauncherActions = (Arc<Mutex<Vec<(u8, String)>>>, Arc<Mutex<Vec<u8>>>);
+
 fn run_overlay(
     ready_tx: mpsc::SyncSender<Result<usize, String>>,
-    actions: Arc<Mutex<Vec<(u8, String)>>>,
+    actions: LauncherActions,
     extras: Arc<Mutex<OverlayExtras>>,
     events: mpsc::Sender<OverlayEvent>,
     contacts: LauncherContacts,
@@ -391,7 +413,7 @@ fn run_overlay(
 
 unsafe fn create_and_run(
     ready_tx: &mpsc::SyncSender<Result<usize, String>>,
-    actions: Arc<Mutex<Vec<(u8, String)>>>,
+    (actions, dimmed): LauncherActions,
     extras: Arc<Mutex<OverlayExtras>>,
     events: mpsc::Sender<OverlayEvent>,
     contacts: LauncherContacts,
@@ -414,7 +436,9 @@ unsafe fn create_and_run(
         timer_id: 0,
         next_timer_id: INITIAL_TIMER_ID,
         launcher_actions: actions,
+        launcher_main_dimmed: dimmed,
         launcher_contacts: contacts,
+        launcher_dimmed: Vec::new(),
         panel_text: None,
         launcher_rows: launcher_rows(&[]),
         launcher_row_height: 54,
@@ -645,6 +669,14 @@ unsafe fn relayout_window(hwnd: HWND, state: &mut WindowState, restart_timer: bo
         state.panel_text = panel
             .as_ref()
             .map(|panel| (panel.title.clone(), panel.hint.clone()));
+        state.launcher_dimmed = match &panel {
+            Some(panel) => panel.dimmed.clone(),
+            None => state
+                .launcher_main_dimmed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        };
         state.launcher_rows = match panel {
             Some(panel) => panel.rows,
             None => launcher_rows(
@@ -1132,10 +1164,16 @@ fn clean_panel(panel: LauncherPanel) -> LauncherPanel {
     if rows.is_empty() {
         rows.push((0, "Nothing here yet".into()));
     }
+    let dimmed = panel
+        .dimmed
+        .into_iter()
+        .filter(|key| rows.iter().any(|(slot, _)| slot == key))
+        .collect();
     LauncherPanel {
         title: line(&panel.title, 80),
         hint: line(&panel.hint, 60),
         rows,
+        dimmed,
     }
 }
 
@@ -1187,15 +1225,16 @@ unsafe fn paint_launcher(
     dc: windows::Win32::Graphics::Gdi::HDC,
     status: OverlayStatus,
 ) {
-    let (rows, row_height, panel_text) = unsafe { window_state(hwnd) }
+    let (rows, row_height, panel_text, dimmed) = unsafe { window_state(hwnd) }
         .map(|s| {
             (
                 s.launcher_rows.clone(),
                 s.launcher_row_height,
                 s.panel_text.clone(),
+                s.launcher_dimmed.clone(),
             )
         })
-        .unwrap_or_else(|| (launcher_rows(&[]), 54, None));
+        .unwrap_or_else(|| (launcher_rows(&[]), 54, None, Vec::new()));
     let contacts_panel = panel_text.is_some();
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
     let scale = |value: i32| value * dpi as i32 / 96;
@@ -1274,6 +1313,12 @@ unsafe fn paint_launcher(
     text(title, rect(58, 16, 344, 47), foreground);
     for (index, (slot, label)) in rows.iter().enumerate() {
         let top = 62 + index as i32 * (row_height + 6);
+        // Greyed rows do nothing now (an app that is away, say).
+        let foreground = if dimmed.contains(slot) {
+            muted
+        } else {
+            foreground
+        };
         text(
             &slot.to_string(),
             rect(32, top, 58, top + row_height),
@@ -1416,8 +1461,11 @@ mod tests {
                 (9, "Stop".into()),
                 (0, "Open in Phorminx".into()),
             ],
+            // Greyed keys must be shown rows.
+            dimmed: vec![9, 5, 12],
         });
         assert_eq!(panel.title, "Add to Supplier review");
+        assert_eq!(panel.dimmed, vec![9]);
         assert_eq!(
             panel.rows,
             vec![
