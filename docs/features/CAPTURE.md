@@ -190,11 +190,36 @@ python docs/features/src/privacy_diagram.py
 Each WebP is kept under 250 KB. Text inside the templates is product copy:
 keep it matched to the code and repeat the key words in the README alt text.
 
+### Review panel and live text
+
+These need no demo profile and no microphone.
+
+- **Live text**: `overlay_preview` shows the real status pill with made-up
+  live text. Hold it on screen and capture only the pill window (class
+  `PhorminxStatusOverlay`) with `PrintWindow`, never the screen around it:
+
+  ```powershell
+  $env:PHORMINX_OVERLAY_HOLD_MS = '15000'
+  cargo run -p phorminx-windows --example overlay_preview
+  ```
+
+  Save it as `crops/pill.png`.
+- **Review panel**: open the real page in headless Edge with its own temporary
+  profile, fill it with demo text through the page's `render` function, and
+  capture it at the window's real size (560 x 460):
+
+  ```powershell
+  $page = (Resolve-Path design\tauri-preview\review.html).Path
+  $edge = Start-Process "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" -PassThru -ArgumentList '--headless=new', '--remote-debugging-port=9334', "--user-data-dir=$env:TEMP\phorminx-review-capture", ([uri]$page).AbsoluteUri
+  ```
+
+  ```bash
+  node cdp.mjs 9334 review.html dpr:2,560,460 "eval:render({revision:1,text:'Hi Sam,\n\nThanks for the notes from Tuesday. Two follow-ups:\n\n- Can you send the Q3 numbers by Friday?\n- Let\'s move the design review to next Wednesday at 10.\n\nBest,\nAlex',strength:'balanced',canReplace:true,busy:false,formattingNote:''}); 1" wait:300 "shot:$C/review.png"
+  ```
+
+  Then stop that Edge process (`Stop-Process -Id $edge.Id`).
+
 ## Not shown
 
-- **Review panel** and **live text in the status pill** only appear during and
-  after a real dictation in the same session. They need speech into a
-  microphone (a virtual audio cable playing synthetic speech works); do not
-  use a real person's voice or room audio.
 - **Messages with a contact** needs messaging turned on, which connects to Tor.
   The Messages banner is a diagram instead.

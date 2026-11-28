@@ -55,6 +55,8 @@
 
 ### Review panel
 
+<img src="docs/features/review.webp" alt="Live text and the review panel: the status pill shows the newest recognized words while you speak, and the review panel opens the last dictation to edit, Reformat with another strength or a one-off instruction, Copy, or Replace the pasted text.">
+
 Open the last dictation from the status pill's Expand button to edit it,
 **Reformat** it with another strength or a one-off instruction, copy it, or
 **Replace** the inserted text. Replace only touches text that is still there

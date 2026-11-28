@@ -29,6 +29,10 @@
       "title": "Review panel",
       "tagline": "Fix the last dictation without saying it again.",
       "body": "Open the last dictation from the status pill to edit it, reformat it with another strength or a one-off instruction, copy it, or replace the text you inserted. Replace only touches text that is still there and unchanged; otherwise the result goes to the clipboard.",
+      "image": "docs/features/review.webp",
+      "width": 1600,
+      "height": 800,
+      "alt": "Live text and the review panel: the status pill shows the newest recognized words while you speak, and the review panel opens the last dictation to edit, Reformat with another strength or a one-off instruction, Copy, or Replace the pasted text.",
       "since": "0.2.3",
       "showOnSite": true
     },
