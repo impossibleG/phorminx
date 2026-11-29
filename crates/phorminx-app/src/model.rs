@@ -49,6 +49,41 @@ pub fn pinned_models() -> Result<Vec<ModelSpec>, ModelError> {
     Ok(manifest.models.into_iter().map(Into::into).collect())
 }
 
+/// The pinned Silero speech detector, stored beside the Whisper models.
+pub fn speech_detector_model() -> Result<ModelSpec, ModelError> {
+    let manifest: ModelManifest =
+        serde_json::from_str(EMBEDDED_MANIFEST).map_err(ModelError::Manifest)?;
+    manifest
+        .speech_detector
+        .map(Into::into)
+        .ok_or_else(|| ModelError::PinnedModelMissing("speech detector".to_owned()))
+}
+
+/// The speech detector in `models_directory`, when present with its pinned
+/// size. Only the size is checked here; the download verified its SHA-256.
+pub fn speech_detector_path(models_directory: &Path) -> Option<PathBuf> {
+    let spec = speech_detector_model().ok()?;
+    let path = models_directory.join(&spec.file_name);
+    fs::metadata(&path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == spec.bytes)
+        .then_some(path)
+}
+
+/// Downloads the small speech detector into `models_directory` unless it is
+/// already there. Callers treat failure as "no detector", never as fatal.
+pub fn ensure_speech_detector(
+    models_directory: &Path,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, ModelError> {
+    if let Some(path) = speech_detector_path(models_directory) {
+        return Ok(path);
+    }
+    let spec = speech_detector_model()?;
+    let destination = models_directory.join(&spec.file_name);
+    download_model(&spec, &destination, cancel, |_| {})?;
+    Ok(destination)
+}
+
 pub fn model_for_variant(variant: AccurateModelVariant) -> Result<ModelSpec, ModelError> {
     let id = variant
         .manifest_id()
@@ -150,6 +185,15 @@ impl ModelDownload {
                         total: spec.bytes,
                     });
                 });
+                // The speech detector rides along with any Whisper download;
+                // without it recognition still works, only without skipping
+                // silence, so its failure never fails the model download.
+                if result.is_ok()
+                    && let Some(directory) = destination.parent()
+                    && let Err(error) = ensure_speech_detector(directory, &thread_cancel)
+                {
+                    eprintln!("speech_detector_download_failed error={error}");
+                }
                 let event = match result {
                     Ok(()) => ModelDownloadEvent::Completed {
                         path: destination,
@@ -342,6 +386,9 @@ struct ModelManifest {
     schema_version: u32,
     source_revision: String,
     models: Vec<ManifestModel>,
+    /// Silero speech detector used to skip Whisper on audio without speech.
+    #[serde(default)]
+    speech_detector: Option<ManifestModel>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -491,6 +538,32 @@ mod tests {
         );
         assert!(AccurateModelVariant::LargeV3Turbo.supports_language("pt-BR"));
         assert!(AccurateModelVariant::LargeV3Turbo.supports_language("en"));
+    }
+
+    #[test]
+    fn manifest_pins_the_speech_detector() {
+        let model = speech_detector_model().unwrap();
+        assert_eq!(model.file_name, "ggml-silero-v6.2.0.bin");
+        assert_eq!(model.bytes, 885_098);
+        assert_eq!(model.sha256.len(), 64);
+        assert!(
+            model
+                .url
+                .contains("9ffd54a1e1ee413ddf265af9913beaf518d1639b")
+        );
+        // Not a Whisper model: never offered or matched as one.
+        assert!(pinned_models().unwrap().iter().all(|spec| spec.id != model.id));
+    }
+
+    #[test]
+    fn speech_detector_path_requires_the_pinned_size() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(speech_detector_path(directory.path()), None);
+        let path = directory.path().join("ggml-silero-v6.2.0.bin");
+        fs::write(&path, b"truncated").unwrap();
+        assert_eq!(speech_detector_path(directory.path()), None);
+        File::create(&path).unwrap().set_len(885_098).unwrap();
+        assert_eq!(speech_detector_path(directory.path()), Some(path));
     }
 
     #[test]

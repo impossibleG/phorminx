@@ -1092,7 +1092,16 @@ impl ActionAdapters for ProductionAdapters {
                         settings.recognition.language = language.code().to_owned();
                         Ok(())
                     },
-                )
+                )?;
+                // Best effort: the small speech detector lets Whisper skip
+                // silence. Recognition works without it.
+                if let Some(directory) = self.store.path().parent()
+                    && let Err(error) =
+                        crate::model::ensure_speech_detector(&directory.join("models"), cancel)
+                {
+                    eprintln!("speech_detector_download_failed error={error}");
+                }
+                Ok(())
             }
             EngineKind::Instant => {
                 let (runtime, model) = vosk_paths(&installed).ok_or_else(verification_error)?;

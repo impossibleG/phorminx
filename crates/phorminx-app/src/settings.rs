@@ -214,6 +214,9 @@ pub struct RecognitionSettings {
     /// lexicon by whoever starts recognition with these settings.
     #[serde(skip)]
     pub vocabulary_hint: Option<String>,
+    /// Runtime only, never saved: the downloaded Silero speech detector.
+    #[serde(skip)]
+    pub speech_detector: Option<PathBuf>,
 }
 
 impl Default for RecognitionSettings {
@@ -229,6 +232,7 @@ impl Default for RecognitionSettings {
             minimum_rms: 0.003,
             microphone: None,
             vocabulary_hint: None,
+            speech_detector: None,
         }
     }
 }

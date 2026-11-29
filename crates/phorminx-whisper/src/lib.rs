@@ -3,11 +3,14 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use phorminx_core::{AudioClip, SpeechRecognizer, Transcript, TranscriptionOptions};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
+    WhisperVadContextParams,
+};
 
 pub struct WhisperRecognizer {
     context: WhisperContext,
@@ -17,6 +20,30 @@ pub struct WhisperRecognizer {
     device_name: Option<String>,
     fallback_from: Option<WhisperBackend>,
     vocabulary: RwLock<Option<String>>,
+    speech_detector: Mutex<Option<WhisperVadContext>>,
+}
+
+/// Silero speech probability (per 32 ms frame) that counts as speech. Lower
+/// than Silero's usual 0.5 so soft or distant speech is not skipped.
+const SPEECH_PROBABILITY: f32 = 0.35;
+/// Consecutive speech frames (about 100 ms) needed before Whisper runs.
+const MIN_SPEECH_FRAMES: usize = 3;
+
+/// True when `probabilities` hold a run of at least `MIN_SPEECH_FRAMES`
+/// frames at or above `SPEECH_PROBABILITY`.
+fn contains_speech(probabilities: &[f32]) -> bool {
+    let mut run = 0;
+    for &probability in probabilities {
+        if probability >= SPEECH_PROBABILITY {
+            run += 1;
+            if run >= MIN_SPEECH_FRAMES {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
 }
 
 /// Longest vocabulary hint, in characters. Whisper keeps at most half of its
@@ -195,7 +222,40 @@ impl WhisperRecognizer {
             requested: preference,
             fallback_from,
             vocabulary: RwLock::new(None),
+            speech_detector: Mutex::new(None),
         })
+    }
+
+    /// Loads (or with None removes) the Silero speech detector. While loaded,
+    /// audio without speech returns an empty result without running Whisper,
+    /// which removes words Whisper invents in silence or noise. Any detector
+    /// failure falls back to running Whisper as before.
+    pub fn set_speech_detector(&self, model_path: Option<&Path>) -> Result<(), WhisperError> {
+        let detector = match model_path {
+            Some(path) => {
+                let path_text = path
+                    .to_str()
+                    .ok_or_else(|| WhisperError::NonUtf8ModelPath(path.to_path_buf()))?;
+                let mut parameters = WhisperVadContextParams::new();
+                parameters.set_n_threads(2);
+                parameters.set_use_gpu(false);
+                Some(WhisperVadContext::new(path_text, parameters)?)
+            }
+            None => None,
+        };
+        if let Ok(mut current) = self.speech_detector.lock() {
+            *current = detector;
+        }
+        Ok(())
+    }
+
+    /// None without a detector or when it fails; otherwise whether `samples`
+    /// (16 kHz mono) contain speech.
+    fn detect_speech(&self, samples: &[f32]) -> Option<bool> {
+        let mut detector = self.speech_detector.lock().ok()?;
+        let detector = detector.as_mut()?;
+        detector.detect_speech(samples).ok()?;
+        Some(contains_speech(detector.probabilities()))
     }
 
     /// Sets the words Whisper should expect (see `vocabulary_hint`). The hint
@@ -273,6 +333,18 @@ impl WhisperRecognizer {
         }
 
         let started = Instant::now();
+        if self.detect_speech(&clip.samples) == Some(false) {
+            return Ok(DetailedTranscript {
+                transcript: Transcript {
+                    text: String::new(),
+                    backend: self.backend.as_str(),
+                    model_load_time: self.model_load_time,
+                    inference_time: started.elapsed(),
+                    audio_duration: clip.duration(),
+                },
+                segments: Vec::new(),
+            });
+        }
         let mut state = self.context.create_state()?;
         let recognition = state.full(parameters, &clip.samples);
         if abort.is_some_and(|flag| flag.load(Ordering::Acquire)) {
@@ -408,6 +480,14 @@ mod tests {
         let bounded = vocabulary_hint(many.iter().map(String::as_str)).unwrap();
         assert!(bounded.len() <= MAX_VOCABULARY_HINT_CHARS);
         assert!(bounded.ends_with('.'));
+    }
+
+    #[test]
+    fn speech_needs_a_short_run_of_confident_frames() {
+        assert!(!contains_speech(&[]));
+        assert!(!contains_speech(&[0.9, 0.1, 0.9, 0.1, 0.9]));
+        assert!(!contains_speech(&[0.34; 50]));
+        assert!(contains_speech(&[0.0, 0.4, 0.5, 0.35, 0.0]));
     }
 
     #[test]

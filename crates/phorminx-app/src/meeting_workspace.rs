@@ -1244,6 +1244,8 @@ impl Host {
             .path()
             .parent()
             .ok_or("Settings directory unavailable.")?;
+        recognition.speech_detector =
+            crate::model::speech_detector_path(&directory.join("models"));
         let service = MeetingAudioService::start_with_devices(
             recognition,
             match source {
