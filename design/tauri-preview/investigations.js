@@ -30,6 +30,8 @@
     matches: null,
     images: new Map(),
     assistantOpen: false,
+    aiLink: null,
+    aiLinkKey: '',
     sheet: null,
     trayCollapsed: recalled(TRAY_KEY) === 'collapsed',
     diagram: {view: {x: 60, y: 60, k: 1}, viewLoadedFor: null, selected: null, drag: null, menuNode: null, pendingParent: null},
@@ -93,6 +95,7 @@
       if (state.page === 'detail' && state.id !== null) {
         const detail = await invoke('investigation_detail', {id: state.id, since: force || !state.detail ? null : state.detail.revision});
         if (detail) renderDetail(detail);
+        if (state.assistantOpen || detail) await loadAiLink().catch(() => {});
       }
     } catch (error) {
       if (visible()) fail(error);
@@ -1270,9 +1273,53 @@
     return fragment;
   }
 
+  // ---------- AI link (a Claude or ChatGPT thread for this investigation) ----------
+
+  const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+
+  async function loadAiLink(kind = 'status', provider = null) {
+    if (state.id === null) return;
+    const id = state.id;
+    const view = await invoke('investigation_ai_link', {kind, id, provider});
+    if (id !== state.id) return;
+    const key = JSON.stringify(view);
+    state.aiLink = view;
+    renderAiLink();
+    if (key !== state.aiLinkKey) { state.aiLinkKey = key; renderMessages(); }
+  }
+
+  function renderAiLink() {
+    const view = state.aiLink || {provider: '', label: '', available: [], replies: []};
+    const select = $('inv-ai-link');
+    const available = new Set(view.available);
+    for (const option of select.options) {
+      if (option.value === 'off') continue;
+      const missing = !available.has(option.value) && view.provider !== option.value;
+      option.disabled = missing;
+      option.textContent = `${AI_LINK_NAMES[option.value]} (${missing ? 'not installed' : 'AI link'})`;
+    }
+    if (document.activeElement !== select) select.value = view.provider || 'off';
+    const banner = $('inv-ai-link-banner');
+    banner.hidden = !view.provider;
+    banner.textContent = view.provider ? `Sending your questions and this investigation's cards to ${view.label}.` : '';
+    $('inv-provider').classList.toggle('inv-linked', Boolean(view.provider));
+    if (view.provider) $('inv-provider').textContent = `AI link · ${view.label}`;
+  }
+
+  $('inv-ai-link').addEventListener('change', async (event) => {
+    try {
+      await loadAiLink('set', event.target.value);
+      status(event.target.value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${AI_LINK_NAMES[event.target.value]}.`);
+    } catch (error) {
+      $('inv-assistant-notice').textContent = String(error);
+      renderAiLink();
+    }
+  });
+
   function renderMessages() {
     const detail = state.detail;
     if (!detail) return;
+    const replyLabels = new Map((state.aiLink?.replies || []).map((reply) => [reply.id, reply.label]));
     const log = $('inv-messages');
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const fragment = document.createDocumentFragment();
@@ -1280,6 +1327,8 @@
       const row = el('div', `inv-message ${message.role} ${message.status}`);
       if (message.role === 'user') row.append(el('p', '', message.text));
       else {
+        if (replyLabels.has(message.id)) row.append(el('small', 'inv-message-from', replyLabels.get(message.id)));
+        else if (message.status === 'streaming' && state.aiLink?.provider) row.append(el('small', 'inv-message-from', state.aiLink.label));
         const body = el('div', 'markdown');
         body.append(renderWithCitations(message.text || (message.status === 'streaming' ? '' : '')));
         if (message.status === 'streaming') body.append(el('span', 'inv-typing', ''));
@@ -1308,14 +1357,15 @@
 
   function renderAssistantState(view) {
     if (!view) return;
-    $('inv-provider').textContent = view.provider || '';
+    $('inv-provider').textContent = state.aiLink?.provider ? `AI link · ${state.aiLink.label}` : view.provider || '';
     const busy = view.state !== 'idle';
     const here = view.investigationId === state.id;
     $('inv-stop-answer').hidden = !(busy && view.state === 'answering' && here);
     $('inv-ask').querySelector('button[type="submit"]').disabled = busy;
     $('inv-suggest').disabled = busy;
     $('inv-suggest').textContent = view.state === 'suggesting' ? 'Suggesting…' : 'Suggest connections';
-    $('inv-assistant-notice').textContent = busy ? (view.state === 'answering' ? 'Answering from your cards…' : 'Looking for connections…') : view.notice || '';
+    const answering = state.aiLink?.provider ? `${state.aiLink.label} is answering…` : 'Answering from your cards…';
+    $('inv-assistant-notice').textContent = busy ? (view.state === 'answering' ? answering : 'Looking for connections…') : view.notice || '';
     if (state.assistantBusy && !busy && visible()) void refresh(true);
     state.assistantBusy = busy;
   }

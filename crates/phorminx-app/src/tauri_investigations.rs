@@ -38,6 +38,23 @@ pub struct VoiceView {
     pub revision: u64,
 }
 
+/// The investigation's AI link: `status` reads it, `set` switches it to
+/// "claude", "codex" or "off".
+#[tauri::command]
+pub(crate) fn investigation_ai_link(
+    kind: String,
+    id: i64,
+    provider: Option<String>,
+    state: State<'_, InvestigationTauriState>,
+) -> Result<crate::investigation_assistant::AiLinkView, String> {
+    let assistant = state.assistant()?;
+    match kind.as_str() {
+        "status" => Ok(assistant.ai_link_view(id)),
+        "set" => assistant.set_ai_link(id, provider.as_deref()),
+        _ => Err("Unknown AI link action.".into()),
+    }
+}
+
 struct VoiceSession {
     investigation_id: i64,
     attachment: Attachment,

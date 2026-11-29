@@ -19,6 +19,10 @@ use phorminx_assistant::{
 use phorminx_persistence::{EdgeStatus, InvestigationMessageStatus};
 use serde::{Deserialize, Serialize};
 
+use crate::ai_link::{
+    AiLink, AiProvider, Availability, LinkConfig, LinkEvent, LinkKind, LinkOutput, LinkStore,
+    ProcessRunner, RUN_TIMEOUT, Runner,
+};
 use crate::investigation_ocr::now_ms;
 use crate::investigations::{InvestigationDetailView, InvestigationService, ItemView, card_label};
 
@@ -64,6 +68,46 @@ pub struct InvestigationAssistant {
     service: Arc<InvestigationService>,
     config: ConfigStore,
     run: Arc<Mutex<(Option<Run>, AssistantView)>>,
+    links: Arc<Mutex<Links>>,
+}
+
+/// The investigations' AI links (ADR-023): each investigation can have its
+/// own Claude or ChatGPT thread that answers its chat instead of the local
+/// assistant. Only questions the user asks are sent.
+struct Links {
+    store: Option<LinkStore>,
+    runner: Arc<dyn Runner>,
+    /// Test hook: use this program instead of the detected CLI.
+    program: Option<PathBuf>,
+    running: HashMap<i64, RunningLink>,
+    available: Option<(Instant, Availability)>,
+}
+
+struct RunningLink {
+    link: AiLink,
+    /// The stored answer the next reply fills in.
+    answer: Arc<Mutex<Option<i64>>>,
+}
+
+/// What the investigation chat shows about its AI link.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiLinkView {
+    /// "claude" or "codex" while on; empty when off.
+    pub provider: String,
+    /// "Claude" or "ChatGPT" while on.
+    pub label: String,
+    /// The AI links this computer can use.
+    pub available: Vec<String>,
+    /// Stored answers that came from an AI link, with the AI's name.
+    pub replies: Vec<AiLinkReply>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiLinkReply {
+    pub id: i64,
+    pub label: &'static str,
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -344,8 +388,16 @@ fn provider_label(config: &ProviderConfig) -> String {
 
 impl InvestigationAssistant {
     pub fn new(service: Arc<InvestigationService>, assistant_config: PathBuf) -> Self {
+        let store = assistant_config.parent().map(LinkStore::new);
         Self {
             service,
+            links: Arc::new(Mutex::new(Links {
+                store,
+                runner: Arc::new(ProcessRunner),
+                program: None,
+                running: HashMap::new(),
+                available: None,
+            })),
             config: ConfigStore::new(assistant_config),
             run: Arc::new(Mutex::new((
                 None,
@@ -433,15 +485,33 @@ impl InvestigationAssistant {
     }
 
     pub fn cancel(&self) {
-        if let Ok(run) = self.run.lock()
+        let linked = if let Ok(run) = self.run.lock()
             && let Some(active) = run.0.as_ref()
         {
             active.token.cancel();
+            Some(active.investigation_id)
+        } else {
+            None
+        };
+        // A linked answer stops its CLI process; the link starts again with
+        // the next question, continuing the same thread.
+        if let Some(id) = linked
+            && self.stop_link(id)
+        {
+            self.finish("Answer stopped.".into());
         }
     }
 
     /// Cancels work for an investigation that is about to be deleted.
     pub fn cancel_for(&self, investigation_id: i64) {
+        if self.stop_link(investigation_id) {
+            self.finish(String::new());
+        }
+        if let Ok(links) = self.links.lock()
+            && let Some(store) = &links.store
+        {
+            store.remove(LinkKind::Investigation, investigation_id);
+        }
         if let Ok(run) = self.run.lock()
             && let Some(active) = run
                 .0
@@ -458,6 +528,9 @@ impl InvestigationAssistant {
         let question = question.trim();
         if question.is_empty() || question.chars().count() > 4_000 {
             return Err("Ask a question of at most 4,000 characters.".into());
+        }
+        if self.linked_provider(investigation_id).is_some() {
+            return self.ask_linked(investigation_id, question);
         }
         let providers = self.providers()?;
         let detail = self
@@ -717,6 +790,304 @@ impl InvestigationAssistant {
     pub fn busy_kind(&self) -> Option<&'static str> {
         self.run.lock().ok()?.0.as_ref().map(|run| run.kind)
     }
+
+    /// Which CLIs are installed, checked at most every 10 seconds.
+    fn availability(links: &mut Links) -> Availability {
+        if let Some((checked, available)) = &links.available
+            && checked.elapsed() < Duration::from_secs(10)
+        {
+            return available.clone();
+        }
+        let available = Availability::detect();
+        links.available = Some((Instant::now(), available.clone()));
+        available
+    }
+
+    /// The provider of the investigation's link when it is on. A link left on
+    /// when Phorminx closed starts again here, continuing the same thread.
+    fn linked_provider(&self, investigation_id: i64) -> Option<AiProvider> {
+        let mut links = self.links.lock().ok()?;
+        if let Some(running) = links.running.get(&investigation_id) {
+            return Some(running.link.provider());
+        }
+        let record = links
+            .store
+            .as_ref()?
+            .load(LinkKind::Investigation, investigation_id);
+        let provider = record.provider.filter(|_| record.enabled)?;
+        self.start_link(&mut links, investigation_id, provider)
+            .ok()?;
+        Some(provider)
+    }
+
+    fn start_link(
+        &self,
+        links: &mut Links,
+        investigation_id: i64,
+        provider: AiProvider,
+    ) -> Result<(), String> {
+        let store = links
+            .store
+            .clone()
+            .ok_or("AI link storage is unavailable.")?;
+        let program = match links.program.clone() {
+            Some(program) => program,
+            None => Self::availability(links)
+                .get(provider)
+                .cloned()
+                .ok_or_else(|| provider.missing_message())?,
+        };
+        let title = self
+            .service
+            .detail(investigation_id, None)?
+            .ok_or("This investigation no longer exists.")?
+            .title;
+        let answer = Arc::new(Mutex::new(None::<i64>));
+        let sink = {
+            let answer = Arc::clone(&answer);
+            let service = Arc::clone(&self.service);
+            let run = Arc::clone(&self.run);
+            let store = store.clone();
+            let label = provider.label();
+            Box::new(move |output: LinkOutput| {
+                let (text, status, notice) = match output {
+                    LinkOutput::Busy(_) => return,
+                    LinkOutput::Reply(text) => {
+                        (text, InvestigationMessageStatus::Complete, String::new())
+                    }
+                    LinkOutput::Pass => (
+                        format!("{label} had nothing to add."),
+                        InvestigationMessageStatus::Complete,
+                        String::new(),
+                    ),
+                    LinkOutput::Failed(message) => {
+                        (String::new(), InvestigationMessageStatus::Failed, message)
+                    }
+                };
+                let Some(answer_id) = answer.lock().ok().and_then(|mut answer| answer.take())
+                else {
+                    return;
+                };
+                if let Ok(db) = service.db() {
+                    let _ = db
+                        .investigations()
+                        .update_message(answer_id, &text, status, now_ms());
+                }
+                if status == InvestigationMessageStatus::Complete {
+                    let _ = store.update(LinkKind::Investigation, investigation_id, |record| {
+                        record.replies.push((answer_id, provider));
+                    });
+                }
+                service.bump();
+                if let Ok(mut guard) = run.lock()
+                    && guard
+                        .0
+                        .as_ref()
+                        .is_some_and(|active| active.investigation_id == investigation_id)
+                {
+                    guard.0 = None;
+                    guard.1 = AssistantView {
+                        state: "idle".into(),
+                        notice,
+                        ..Default::default()
+                    };
+                }
+            }) as crate::ai_link::OutputSink
+        };
+        let link = AiLink::start(
+            LinkConfig {
+                kind: LinkKind::Investigation,
+                item_id: investigation_id,
+                provider,
+                program,
+                title,
+                store,
+                timeout: RUN_TIMEOUT,
+            },
+            Arc::clone(&links.runner),
+            sink,
+        )?;
+        links
+            .running
+            .insert(investigation_id, RunningLink { link, answer });
+        Ok(())
+    }
+
+    /// Stops a running link. True when one was running.
+    fn stop_link(&self, investigation_id: i64) -> bool {
+        let Some(mut running) = self
+            .links
+            .lock()
+            .ok()
+            .and_then(|mut links| links.running.remove(&investigation_id))
+        else {
+            return false;
+        };
+        running.link.stop();
+        if let Some(answer_id) = running.answer.lock().ok().and_then(|mut id| id.take())
+            && let Ok(db) = self.service.db()
+        {
+            let _ = db.investigations().update_message(
+                answer_id,
+                "",
+                InvestigationMessageStatus::Cancelled,
+                now_ms(),
+            );
+        }
+        self.service.bump();
+        true
+    }
+
+    /// Sends the question and the investigation context to the linked thread.
+    fn ask_linked(&self, investigation_id: i64, question: &str) -> Result<(), String> {
+        let detail = self
+            .service
+            .detail(investigation_id, None)?
+            .ok_or("This investigation no longer exists.")?;
+        let context = build_context(&detail, question);
+        self.begin(investigation_id, "answering")?;
+        let stored = (|| -> Result<i64, String> {
+            let db = self.service.db()?;
+            let repo = db.investigations();
+            repo.append_message(
+                investigation_id,
+                "user",
+                InvestigationMessageStatus::Complete,
+                question,
+                now_ms(),
+            )
+            .map_err(|_| "The question could not be saved.")?;
+            repo.append_message(
+                investigation_id,
+                "assistant",
+                InvestigationMessageStatus::Streaming,
+                "",
+                now_ms(),
+            )
+            .map_err(|_| "The answer could not be started.".into())
+        })();
+        let answer_id = match stored {
+            Ok(id) => id,
+            Err(error) => {
+                self.finish(String::new());
+                return Err(error);
+            }
+        };
+        let sent = (|| -> Result<(), String> {
+            let links = self
+                .links
+                .lock()
+                .map_err(|_| "The AI link is unavailable.")?;
+            let running = links
+                .running
+                .get(&investigation_id)
+                .ok_or("The AI link is off. Nothing was sent.")?;
+            *running
+                .answer
+                .lock()
+                .map_err(|_| "The AI link is unavailable.")? = Some(answer_id);
+            running.link.send(LinkEvent::InvestigationQuestion {
+                question: question.to_owned(),
+                context,
+            })
+        })();
+        self.service.bump();
+        if let Err(error) = sent {
+            if let Ok(db) = self.service.db() {
+                let _ = db.investigations().update_message(
+                    answer_id,
+                    "",
+                    InvestigationMessageStatus::Failed,
+                    now_ms(),
+                );
+            }
+            self.finish(error.clone());
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// The investigation's AI link as the chat shows it.
+    pub fn ai_link_view(&self, investigation_id: i64) -> AiLinkView {
+        let provider = self.linked_provider(investigation_id);
+        let Ok(mut links) = self.links.lock() else {
+            return AiLinkView::default();
+        };
+        let available = Self::availability(&mut links).keys();
+        let replies = links
+            .store
+            .as_ref()
+            .map(|store| {
+                store
+                    .load(LinkKind::Investigation, investigation_id)
+                    .replies
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, provider)| AiLinkReply {
+                id,
+                label: provider.label(),
+            })
+            .collect();
+        AiLinkView {
+            provider: provider.map(|p| p.key().to_owned()).unwrap_or_default(),
+            label: provider.map(|p| p.label().to_owned()).unwrap_or_default(),
+            available,
+            replies,
+        }
+    }
+
+    /// Links the investigation to Claude ("claude") or ChatGPT ("codex"), or
+    /// turns the link off (None). The choice is remembered for this
+    /// investigation; nothing is sent until the user asks a question.
+    pub fn set_ai_link(
+        &self,
+        investigation_id: i64,
+        provider: Option<&str>,
+    ) -> Result<AiLinkView, String> {
+        let provider = match provider.map(str::trim) {
+            None | Some("" | "off") => None,
+            Some(key) => Some(AiProvider::parse(key).ok_or("Choose Claude or ChatGPT.")?),
+        };
+        if self
+            .run
+            .lock()
+            .ok()
+            .and_then(|run| run.0.as_ref().map(|active| active.investigation_id))
+            == Some(investigation_id)
+        {
+            return Err("Wait for the current answer to finish.".into());
+        }
+        self.stop_link(investigation_id);
+        {
+            let mut links = self
+                .links
+                .lock()
+                .map_err(|_| "The AI link is unavailable.")?;
+            if let Some(provider) = provider {
+                links.available = None;
+                self.start_link(&mut links, investigation_id, provider)?;
+            }
+            let store = links
+                .store
+                .clone()
+                .ok_or("AI link storage is unavailable.")?;
+            store.update(LinkKind::Investigation, investigation_id, |record| {
+                record.enabled = provider.is_some();
+                if provider.is_some() {
+                    record.provider = provider;
+                }
+            })?;
+        }
+        Ok(self.ai_link_view(investigation_id))
+    }
+
+    #[cfg(test)]
+    fn use_fake_cli(&self, runner: Arc<dyn Runner>) {
+        let mut links = self.links.lock().unwrap();
+        links.runner = runner;
+        links.program = Some(PathBuf::from("fake-cli.exe"));
+    }
 }
 
 #[cfg(test)]
@@ -875,6 +1246,90 @@ mod tests {
     }
 
     const SHOW: &str = r#"{"capabilities":["completion"]}"#;
+
+    struct ScriptedCli(Mutex<Vec<crate::ai_link::RunRequest>>);
+
+    impl Runner for ScriptedCli {
+        fn run(
+            &self,
+            request: &crate::ai_link::RunRequest,
+            _cancel: &std::sync::atomic::AtomicBool,
+        ) -> crate::ai_link::RunOutcome {
+            self.0.lock().unwrap().push(request.clone());
+            crate::ai_link::RunOutcome::Finished {
+                success: true,
+                stdout: "The renewal was 18,400 USD [#1].".into(),
+                stderr: String::new(),
+            }
+        }
+    }
+
+    #[test]
+    fn a_linked_investigation_answers_from_its_ai_thread() {
+        let (dir, service, id) = fixture();
+        service
+            .add_text(
+                id,
+                "Renewal confirmed at 18,400 USD",
+                true,
+                "typed",
+                Attachment::default(),
+            )
+            .unwrap();
+        // No local model is configured: the link does not need one.
+        let assistant =
+            InvestigationAssistant::new(service.clone(), dir.path().join("assistant.json"));
+        let cli = Arc::new(ScriptedCli(Mutex::new(Vec::new())));
+        assistant.use_fake_cli(cli.clone());
+        assert_eq!(assistant.ai_link_view(id).provider, "");
+        assert!(assistant.set_ai_link(id, Some("gemini")).is_err());
+        let view = assistant.set_ai_link(id, Some("claude")).unwrap();
+        assert_eq!(
+            (view.provider.as_str(), view.label.as_str()),
+            ("claude", "Claude")
+        );
+        assistant.ask(id, "What was the renewal price?").unwrap();
+        wait_idle(&assistant);
+        let messages = service.detail(id, None).unwrap().unwrap().messages;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(
+            (messages[1].status, messages[1].text.as_str()),
+            ("complete", "The renewal was 18,400 USD [#1].")
+        );
+        let requests = cli.0.lock().unwrap().clone();
+        assert_eq!(requests.len(), 1);
+        assert!(
+            requests[0]
+                .stdin
+                .contains("Renewal confirmed at 18,400 USD")
+        );
+        assert!(requests[0].stdin.contains("What was the renewal price?"));
+        assert!(requests[0].stdin.contains("investigation assistant"));
+        let view = assistant.ai_link_view(id);
+        assert_eq!(
+            view.replies,
+            vec![AiLinkReply {
+                id: messages[1].id,
+                label: "Claude"
+            }]
+        );
+
+        // The switch is remembered: a new assistant (a restart) continues it.
+        let restarted =
+            InvestigationAssistant::new(service.clone(), dir.path().join("assistant.json"));
+        restarted.use_fake_cli(cli.clone());
+        assert_eq!(restarted.ai_link_view(id).provider, "claude");
+        restarted.ask(id, "And the vendor?").unwrap();
+        wait_idle(&restarted);
+        let requests = cli.0.lock().unwrap().clone();
+        assert!(requests[1].args.contains(&"--resume".to_owned()));
+
+        // Off: questions go to the local assistant again (none configured here).
+        restarted.set_ai_link(id, None).unwrap();
+        assert_eq!(restarted.ai_link_view(id).provider, "");
+        assert!(restarted.ask(id, "Anything else?").is_err());
+        assert_eq!(cli.0.lock().unwrap().len(), 2);
+    }
 
     #[test]
     fn answers_stream_into_messages_with_retrieved_card_context() {
