@@ -1,4 +1,4 @@
-# ADR-021: Large Turbo is the default Accurate model; the lexicon hints Whisper
+# ADR-022: Large Turbo is the default Accurate model; the lexicon hints Whisper
 
 ## Status
 
@@ -46,3 +46,18 @@ recognition.
   Base on the Models page.
 - A two-source meeting loads two Large Turbo recognizers.
 - Silero VAD (ADR-005) remains a separate step.
+
+## Addendum: Silero speech detector
+
+whisper-rs runs `whisper_full_with_state`, which ignores whisper.cpp's
+built-in VAD flag, so the recognizer uses the standalone Silero context as a
+gate instead. Before each Whisper call it scores the window in 32 ms frames;
+with no run of three frames at probability 0.35 or more, the call returns an
+empty result without running Whisper. Audio with speech is transcribed
+unchanged (no trimming), so timestamps and incremental assembly are
+unaffected. Any detector error falls back to running Whisper.
+
+The pinned `ggml-silero-v6.2.0.bin` (885,098 bytes, ggml-org/whisper-vad
+revision 9ffd54a1) is downloaded into `models/` with any Whisper model
+download and when setup activates Accurate recognition; a failed download
+only leaves the detector off. Dictation and meetings load it when present.

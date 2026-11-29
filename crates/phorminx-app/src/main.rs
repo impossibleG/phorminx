@@ -428,6 +428,9 @@ fn run() -> Result<()> {
         RecognitionMode::Accurate => RecognizerConfig::Accurate {
             model: model.clone(),
             backend: whisper_backend_preference(settings.recognition.accurate_backend),
+            speech_detector: phorminx_app::model::speech_detector_path(
+                &database_path.with_file_name("models"),
+            ),
         },
         RecognitionMode::Instant => RecognizerConfig::Instant {
             runtime_bundle: instant_runtime,
@@ -4537,6 +4540,8 @@ enum RecognizerConfig {
     Accurate {
         model: PathBuf,
         backend: WhisperBackendPreference,
+        /// Silero detector beside the models, when downloaded.
+        speech_detector: Option<PathBuf>,
     },
     Instant {
         runtime_bundle: PathBuf,
@@ -4716,11 +4721,22 @@ impl TranscriptionWorker {
             .name("phorminx-transcription".to_owned())
             .spawn(move || {
                 let recognizer = match recognizer {
-                    RecognizerConfig::Accurate { model, backend } => {
-                        WhisperRecognizer::load_with_backend(&model, backend)
-                            .map(LoadedRecognizer::Accurate)
-                            .map_err(|error| error.to_string())
-                    }
+                    RecognizerConfig::Accurate {
+                        model,
+                        backend,
+                        speech_detector,
+                    } => WhisperRecognizer::load_with_backend(&model, backend)
+                        .map(|recognizer| {
+                            if let Err(error) =
+                                recognizer.set_speech_detector(speech_detector.as_deref())
+                            {
+                                eprintln!(
+                                    "dictation_id=0 state=Starting event=speech_detector_unavailable error={error}"
+                                );
+                            }
+                            LoadedRecognizer::Accurate(recognizer)
+                        })
+                        .map_err(|error| error.to_string()),
                     RecognizerConfig::Instant {
                         runtime_bundle,
                         model,
