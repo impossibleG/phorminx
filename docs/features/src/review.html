@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Review panel</title><link rel="stylesheet" href="style.css">
+<style>
+  .copy { position: absolute; left: 96px; top: 150px; width: 540px; }
+  .facts { margin: 40px 0 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+  .facts li { display: flex; gap: 14px; align-items: baseline; font-size: 22px; color: var(--quiet); }
+  .facts li::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--bronze); transform: translateY(-2px); }
+  .field { left: 690px; top: 60px; width: 870px; height: 690px; }
+  .shots { position: absolute; left: 720px; top: 90px; width: 800px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
+  .shots .shot { position: static; max-width: 100%; height: auto; }
+  .shots .pill { max-height: 120px; border: 0; box-shadow: none; filter: drop-shadow(0 24px 40px rgba(12, 15, 17, .38)); }
+  .shots .panel { max-height: 440px; }
+  .shots .callout { position: static; }
+  .shots .callout b { background: #16191b; color: var(--bronze); }
+</style></head>
+<body><div class="canvas">
+  <div class="copy">
+    <p class="eyebrow">Live text · review panel</p>
+    <h2>See it while you speak. Fix it after.</h2>
+    <ul class="facts">
+      <li>The status pill shows the newest words as you talk.</li>
+      <li>Expand opens the last dictation to edit or reformat.</li>
+      <li>Copy it, or replace the text you pasted.</li>
+    </ul>
+  </div>
+  <div class="field"></div>
+  <div class="shots">
+    <div class="callout"><b>1</b><span>Live text in the status pill</span></div>
+    <img class="shot pill" src="crops/pill.png" alt="">
+    <div class="callout"><b>2</b><span>Review panel: edit, Reformat, Copy or Replace</span></div>
+    <img class="shot panel" src="crops/review.png" alt="">
+  </div>
+</div>
+<script src="common.js"></script>
+</body></html>

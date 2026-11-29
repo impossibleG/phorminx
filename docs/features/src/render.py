@@ -28,6 +28,7 @@ VISUALS = {
     "hero-dark": ("hero.html", "dark", 800),
     "hero-light": ("hero.html", "light", 800),
     "dictation": ("dictation.html", "dark", 800),
+    "review": ("review.html", "dark", 800),
     "formatting": ("formatting.html", "dark", 800),
     "prompts": ("prompts.html", "dark", 800),
     "meetings": ("meetings.html", "dark", 800),
