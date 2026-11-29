@@ -413,6 +413,14 @@ pub struct MeetingView {
     pub computer_audio_muted: bool,
     pub auto_commentary_enabled: bool,
     pub auto_commentary_interval_secs: u32,
+    /// "claude" or "codex" while this meeting's AI link is on; empty when off.
+    pub ai_link_provider: String,
+    /// "Claude" or "ChatGPT" while the AI link is on.
+    pub ai_link_label: String,
+    /// The AI links this computer can use.
+    pub ai_link_available: Vec<String>,
+    pub ai_link_busy: bool,
+    pub ai_link_notice: String,
     /// The local model commentary uses; empty when commentary cannot run.
     pub commentary_model: String,
     pub commentary_style: String,
@@ -591,6 +599,11 @@ impl From<&WorkspaceSnapshot> for MeetingView {
             computer_audio_muted: value.computer_audio_muted,
             auto_commentary_enabled: value.auto_commentary_enabled,
             auto_commentary_interval_secs: value.auto_commentary_interval_secs,
+            ai_link_provider: value.ai_link_provider.clone(),
+            ai_link_label: value.ai_link_label.clone(),
+            ai_link_available: value.ai_link_available.clone(),
+            ai_link_busy: value.ai_link_busy,
+            ai_link_notice: value.ai_link_notice.clone(),
             commentary_model: if value.provider.kind
                 == phorminx_ui::workspace::ProviderChoice::Ollama
             {

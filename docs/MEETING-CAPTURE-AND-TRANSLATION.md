@@ -22,6 +22,10 @@ One background worker translates finalized phrases with an eight-job bounded que
 
 Original text is never replaced. Successful translations persist in an additive table keyed to their original transcript segment; deleting transcripts cascades translations. Source metadata is deleted with transcript-category deletion. Late writes cannot recreate a deleted source collection. Changing/opening sessions cancels the previous translation worker, including queued work; shutting down does not wait for translation at the expense of recording finalization. Saved pages display completed translations next to originals. Assistant context remains the original source-labelled transcript.
 
+## AI link
+
+A meeting can be linked to its own Claude or ChatGPT conversation through the Claude Code or Codex CLI ([ADR-023](ADR-023-AI-LINK.md)). It is off by default and per meeting. While it is on, finished transcript text spoken after it was switched on goes to that conversation at the commentary interval, typed questions go there instead of the local assistant, and the meeting end asks for a summary. Local automatic commentary pauses meanwhile and otherwise remains local-only. Translation never uses the link.
+
 ## Verification
 
 Deterministic tests cover simultaneous source text, capture-start skew, barrier isolation, source failure with surviving capture, finite polling, source-specific mute timing and atomic controls, translation queue saturation, saved device validation/retry, legacy configuration defaults, source/translation persistence, and privacy deletion. Existing meeting lifecycle and UI tests remain required.

@@ -415,6 +415,11 @@ fn meeting_event(
         "stop" if snapshot.capture == CaptureState::Idle => return Ok(None),
         "stop" => WorkspaceEvent::Stop,
         "commentary" => WorkspaceEvent::SetAutoCommentary(!snapshot.auto_commentary_enabled),
+        "ai-link" => match value.unwrap_or_default() {
+            "" | "off" => WorkspaceEvent::SetAiLink(None),
+            provider @ ("claude" | "codex") => WorkspaceEvent::SetAiLink(Some(provider.into())),
+            _ => return Err("Choose Claude or ChatGPT.".into()),
+        },
         "commentary-interval" => {
             let seconds = value
                 .unwrap_or_default()
@@ -644,6 +649,15 @@ mod tests {
             meeting_event("commentary", None, &snapshot).unwrap(),
             Some(WorkspaceEvent::SetAutoCommentary(true))
         );
+        assert_eq!(
+            meeting_event("ai-link", Some("claude"), &snapshot).unwrap(),
+            Some(WorkspaceEvent::SetAiLink(Some("claude".into())))
+        );
+        assert_eq!(
+            meeting_event("ai-link", Some("off"), &snapshot).unwrap(),
+            Some(WorkspaceEvent::SetAiLink(None))
+        );
+        assert!(meeting_event("ai-link", Some("gemini"), &snapshot).is_err());
         assert_eq!(
             meeting_event("ask", Some("  What changed?  "), &snapshot).unwrap(),
             Some(WorkspaceEvent::SendChat("What changed?".into()))

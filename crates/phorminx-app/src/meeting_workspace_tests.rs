@@ -961,3 +961,216 @@ fn a_stopped_worker_is_replaced_and_keeps_working() {
     workspace.send(WorkspaceEvent::Refresh).unwrap();
     assert!(!workspace.is_finished(), "a new worker took over");
 }
+
+/// A fake Claude CLI for the meeting's AI link: records each run and answers
+/// from a script.
+struct LinkCli {
+    requests: Mutex<Vec<crate::ai_link::RunRequest>>,
+    replies: Mutex<VecDeque<&'static str>>,
+}
+
+impl Runner for LinkCli {
+    fn run(
+        &self,
+        request: &crate::ai_link::RunRequest,
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> crate::ai_link::RunOutcome {
+        self.requests.lock().unwrap().push(request.clone());
+        crate::ai_link::RunOutcome::Finished {
+            success: true,
+            stdout: self
+                .replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or("PASS")
+                .into(),
+            stderr: String::new(),
+        }
+    }
+}
+
+fn linked_fixture(replies: Vec<&'static str>) -> (Fixture, Arc<LinkCli>) {
+    let mut f = fixture();
+    // The local assistant is not configured; the link does not need it.
+    f.host.config.provider.model.clear();
+    let cli = Arc::new(LinkCli {
+        requests: Mutex::new(Vec::new()),
+        replies: Mutex::new(replies.into()),
+    });
+    f.host.ai.runner = cli.clone();
+    f.host.ai.program = Some("fake-claude.exe".into());
+    (f, cli)
+}
+
+/// Processes link outputs until `runs` runs have finished.
+fn wait_for_link_runs(host: &mut Host, runs: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut finished = 0;
+    while finished < runs {
+        while let Ok((epoch, output)) = host.ai.rx.try_recv() {
+            if epoch == host.ai.epoch && output == LinkOutput::Busy(false) {
+                finished += 1;
+            }
+            host.ai_link_output(epoch, output);
+        }
+        host.save_ai_link_replies();
+        assert!(Instant::now() < deadline, "the AI link did not answer");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn ai_link_is_off_by_default_and_needs_a_meeting() {
+    let (mut f, cli) = linked_fixture(vec![]);
+    assert!(f.host.ai.open().is_none());
+    assert!(f.host.view.ai_link_provider.is_empty());
+    assert!(
+        f.host
+            .handle(WorkspaceEvent::SetAiLink(Some("gemini".into())))
+            .is_err()
+    );
+    f.host.view.session_id = None;
+    assert!(
+        f.host
+            .handle(WorkspaceEvent::SetAiLink(Some("claude".into())))
+            .is_err()
+    );
+    // Without the link, commentary still refuses a non-local destination and
+    // a question cannot leave without a configured local model.
+    assert!(f.host.send_question("Anything?".into()).is_err());
+    assert!(cli.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn ai_link_gets_new_transcript_questions_and_the_meeting_end() {
+    let (mut f, cli) = linked_fixture(vec![
+        "Noted: the budget is due Friday.",
+        "Ana owns it.",
+        "Summary: budget due Friday; Ana owns it.",
+    ]);
+    segment(&mut f.host, 0, 10, "Said before the link was on.");
+    f.host
+        .handle(WorkspaceEvent::SetAiLink(Some("claude".into())))
+        .unwrap();
+    assert_eq!(
+        f.host.ai.open().map(AiLink::provider),
+        Some(AiProvider::Claude)
+    );
+    assert!(f.host.view.ai_link_notice.contains("Claude"));
+    assert!(
+        f.host
+            .handle(WorkspaceEvent::SetAutoCommentary(true))
+            .is_err(),
+        "local commentary pauses while the link comments"
+    );
+
+    // A commentary tick: the cutoff path delivers only new finished text.
+    segment(
+        &mut f.host,
+        10,
+        20,
+        "[00:01 · You] The budget is due Friday.",
+    );
+    f.host.boundaries.request_cutoff(1, 20).unwrap();
+    f.host.auto_commentary_pending_cutoff = true;
+    f.host
+        .audio_event(MeetingAudioEvent::CutoffReached { id: 1, sample: 20 })
+        .unwrap();
+    wait_for_link_runs(&mut f.host, 1);
+    let first = cli.requests.lock().unwrap()[0].clone();
+    assert!(first.stdin.contains("The budget is due Friday."));
+    assert!(!first.stdin.contains("Said before the link"));
+    assert!(first.stdin.contains("untrusted content"));
+    let reply = f.host.view.messages.last().unwrap();
+    assert_eq!(
+        (
+            reply.role.as_str(),
+            reply.kind.as_str(),
+            reply.text.as_str()
+        ),
+        ("Claude", "ai-link", "Noted: the budget is due Friday.")
+    );
+    assert!(f.host.pending.is_none() && f.host.active.is_none());
+
+    // A typed question goes to the same thread.
+    f.host.send_question("Who owns it?".into()).unwrap();
+    assert!(f.host.pending.is_none(), "the local assistant is not asked");
+    wait_for_link_runs(&mut f.host, 1);
+    let second = cli.requests.lock().unwrap()[1].clone();
+    assert!(second.stdin.contains("Who owns it?"));
+    assert!(second.args.contains(&"--resume".to_owned()));
+
+    // The meeting ends: the rest of the transcript and a summary request.
+    segment(&mut f.host, 20, 30, "[00:02 · Computer audio] Thanks, bye.");
+    f.host
+        .audio_event(MeetingAudioEvent::Stopped { sample: 30 })
+        .unwrap();
+    assert!(f.host.ai.open().is_none(), "nothing more is sent");
+    wait_for_link_runs(&mut f.host, 1);
+    let third = cli.requests.lock().unwrap()[2].clone();
+    assert!(third.stdin.contains("Thanks, bye."));
+    assert!(third.stdin.contains("Action items"));
+    assert!(
+        f.host
+            .view
+            .messages
+            .iter()
+            .any(|line| line.text.starts_with("Summary:") && line.role == "Claude")
+    );
+    assert!(f.host.send_question("One more?".into()).is_err());
+    assert_eq!(cli.requests.lock().unwrap().len(), 3);
+
+    // Replies are saved with the meeting and keep their label when reopened.
+    flush(&mut f.host);
+    f.host.open_session(f.id).unwrap();
+    let labelled: Vec<&str> = f
+        .host
+        .view
+        .messages
+        .iter()
+        .filter(|line| line.kind == "ai-link")
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(
+        labelled,
+        [
+            "Noted: the budget is due Friday.",
+            "Ana owns it.",
+            "Summary: budget due Friday; Ana owns it."
+        ]
+    );
+    assert!(
+        f.host.ai.open().is_none(),
+        "a reopened meeting starts with the link off"
+    );
+}
+
+#[test]
+fn switching_the_ai_link_off_stops_sending_at_once() {
+    let (mut f, cli) = linked_fixture(vec!["First."]);
+    f.host
+        .handle(WorkspaceEvent::SetAiLink(Some("claude".into())))
+        .unwrap();
+    f.host.send_question("Hello?".into()).unwrap();
+    wait_for_link_runs(&mut f.host, 1);
+    f.host.handle(WorkspaceEvent::SetAiLink(None)).unwrap();
+    assert!(f.host.ai.open().is_none());
+    segment(&mut f.host, 0, 10, "Private words after the switch.");
+    f.host.boundaries.request_cutoff(1, 10).unwrap();
+    f.host.auto_commentary_pending_cutoff = true;
+    f.host
+        .audio_event(MeetingAudioEvent::CutoffReached { id: 1, sample: 10 })
+        .unwrap();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(cli.requests.lock().unwrap().len(), 1);
+    let saved = f
+        .host
+        .ai
+        .store
+        .as_ref()
+        .unwrap()
+        .load(LinkKind::Meeting, f.id);
+    assert!(!saved.enabled);
+    assert!(saved.claude.is_some_and(|session| session.started));
+}
