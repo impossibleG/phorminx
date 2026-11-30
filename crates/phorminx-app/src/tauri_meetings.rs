@@ -157,8 +157,21 @@ pub fn install_meeting_commands(
             meeting_layout,
             meeting_save_translation,
             meeting_save_devices,
-            meeting_theme
+            meeting_theme,
+            ai_link_setup
         ])
+}
+
+/// The AI link's in-app setup, shared by the companion and investigations:
+/// `status`, `refresh`, `sign_in`, `cancel`, `code`, `open_sign_in_page`,
+/// `install_plan`, `install` or `dismiss`. See `ai_setup.rs`.
+#[tauri::command(async)]
+pub(crate) fn ai_link_setup(
+    action: String,
+    provider: Option<String>,
+    text: Option<String>,
+) -> Result<crate::ai_setup::SetupView, String> {
+    crate::ai_setup::handle(crate::ai_setup::global(), &action, provider.as_deref(), text.as_deref())
 }
 
 #[tauri::command(async)]

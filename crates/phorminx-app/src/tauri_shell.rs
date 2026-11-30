@@ -1496,6 +1496,7 @@ fn run_shell(
             crate::tauri_meetings::meeting_save_translation,
             crate::tauri_meetings::meeting_save_devices,
             crate::tauri_meetings::meeting_theme,
+            crate::tauri_meetings::ai_link_setup,
             crate::tauri_meeting_plans::meeting_plans,
             crate::tauri_meeting_plans::meeting_plan,
             crate::tauri_meeting_plans::meeting_plan_save,

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="product.css">
   <link rel="stylesheet" href="instruction-field.css">
   <link rel="stylesheet" href="investigations.css">
+  <link rel="stylesheet" href="ai-setup.css">
   <link rel="stylesheet" href="benchmarks.css">
   <link rel="stylesheet" href="action-wizard.css">
   <link rel="stylesheet" href="reinstall.css">
@@ -26,6 +27,7 @@
   <script src="product.js" defer></script>
   <script src="prompts.js" defer></script>
   <script src="investigation-model.js" defer></script>
+  <script src="ai-setup.js" defer></script>
   <script src="investigations.js" defer></script>
   <script src="messages.js" defer></script>
   <script src="reinstall.js" defer></script>
@@ -360,7 +362,7 @@
               </div>
               <aside id="inv-assistant" class="inv-assistant" aria-label="Investigation assistant" hidden>
                 <div class="inv-assistant-head"><div><small>ASK</small><span id="inv-provider"></span></div><select id="inv-ai-link" aria-label="Who answers this investigation" title="Answer here with the local assistant, or link this investigation to its own Claude or ChatGPT thread"><option value="off">Local assistant</option><option value="claude">Claude (AI link)</option><option value="codex">ChatGPT (AI link)</option></select><button id="inv-clear-chat" type="button" title="Clear this conversation">Clear</button></div>
-                <p id="inv-ai-link-banner" class="inv-ai-link-banner" role="status" hidden></p>
+                <p id="inv-ai-link-banner" class="inv-ai-link-banner" role="status" hidden></p><div id="inv-ai-setup" class="ai-setup" role="status" hidden></div>
                 <div id="inv-messages" class="inv-messages" role="log"></div>
                 <p id="inv-assistant-notice" class="inv-assistant-notice" role="status"></p>
                 <form id="inv-ask" class="inv-ask"><textarea id="inv-question" rows="2" maxlength="4000" placeholder="Ask about this investigation…" aria-label="Ask about this investigation"></textarea><div class="inv-ask-actions"><span class="inv-ask-hint">Answers cite cards like [#12].</span><button id="inv-stop-answer" type="button" hidden>Stop</button><button type="submit" class="primary">Ask</button></div></form>

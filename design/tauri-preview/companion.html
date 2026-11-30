@@ -6,9 +6,11 @@
   <title>Phorminx · Live companion</title>
   <link rel="stylesheet" href="../meeting-showcase/styles.css">
   <link rel="stylesheet" href="companion.css">
+  <link rel="stylesheet" href="ai-setup.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
   <script src="meeting-items.js" defer></script>
+  <script src="ai-setup.js" defer></script>
   <script src="companion.js" defer></script>
 </head>
 <body>
@@ -32,7 +34,7 @@
           <div class="commentary-control ai-link-control"><span>AI link<em id="ai-link-detail">Off</em></span><select id="ai-link" aria-label="AI link for this meeting" title="Link this meeting to its own Claude or ChatGPT thread. Off by default."><option value="off">Off</option><option value="claude">Claude</option><option value="codex">ChatGPT</option></select></div>
         </div>
       </nav>
-      <div class="ai-link-banner" id="ai-link-banner" role="status" hidden><i></i><span id="ai-link-banner-text"></span><button type="button" id="ai-link-off">Stop sending</button></div>
+      <div class="ai-link-banner" id="ai-link-banner" role="status" hidden><i></i><span id="ai-link-banner-text"></span><button type="button" id="ai-link-off">Stop sending</button></div><div class="ai-setup" id="ai-setup" role="status" hidden></div>
       <aside class="items-drawer" id="items-drawer" aria-label="Important items" hidden><div class="items-drawer-head"><small>IMPORTANT ITEMS</small><span id="items-plan"></span></div><ul id="items-list" class="items-list"></ul><form id="items-form" class="items-form"><input id="items-text" maxlength="500" placeholder="Add an important item…" aria-label="Add an important item" autocomplete="off"><button type="submit">Add</button></form></aside>
       <div class="room" id="room">
         <section class="transcript-pane" aria-label="Transcript"><div class="transcript-scroll" id="transcript-scroll" role="log" aria-live="polite"></div></section>

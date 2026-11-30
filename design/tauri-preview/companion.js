@@ -172,16 +172,52 @@ function renderItems(meeting) {
 
 const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
 
+// Install and Sign in for the chosen provider (ai-setup.js). A provider that
+// is not ready is not linked yet: the choice waits until the sign-in is done.
+let pendingAiLink = '';
+let lastAiLinkNotice = '';
+const aiSetup = window.PhorminxAiSetup?.create(byId('ai-setup'), {
+  onReady(provider) {
+    if (pendingAiLink !== provider) return;
+    pendingAiLink = '';
+    void action('ai-link', provider).catch(() => {});
+  },
+  onError(message) { byId('status-strip').textContent = message; },
+});
+
+function chooseAiLink(value) {
+  if (value === 'off' || !aiSetup) {
+    pendingAiLink = '';
+    aiSetup?.choose('');
+    void action('ai-link', value).catch(() => {});
+    return;
+  }
+  aiSetup.choose(value);
+  if (aiSetup.usable(value)) {
+    pendingAiLink = '';
+    void action('ai-link', value).catch(() => {});
+  } else {
+    pendingAiLink = value;
+    void aiSetup.refresh();
+  }
+}
+
 function renderAiLink(meeting) {
   const select = byId('ai-link');
   const available = new Set(meeting.aiLinkAvailable || []);
   for (const option of select.options) {
     if (option.value === 'off') continue;
-    const missing = !available.has(option.value) && meeting.aiLinkProvider !== option.value;
-    option.disabled = missing;
-    option.textContent = missing ? `${AI_LINK_NAMES[option.value]} (not installed)` : AI_LINK_NAMES[option.value];
+    const state = aiSetup ? aiSetup.state(option.value) : (available.has(option.value) ? 'ready' : 'not_installed');
+    const note = state === 'not_installed' ? ' (not installed)' : state === 'signed_out' || state === 'expired' ? ' (sign in)' : '';
+    option.textContent = `${AI_LINK_NAMES[option.value]}${note}`;
   }
-  if (document.activeElement !== select) select.value = meeting.aiLinkProvider || 'off';
+  if (document.activeElement !== select) select.value = meeting.aiLinkProvider || pendingAiLink || 'off';
+  if (aiSetup && meeting.aiLinkProvider && !pendingAiLink) aiSetup.choose(meeting.aiLinkProvider);
+  // A run that failed on the sign-in marks the provider: read it again.
+  if (aiSetup && meeting.aiLinkNotice !== lastAiLinkNotice) {
+    lastAiLinkNotice = meeting.aiLinkNotice;
+    if (meeting.aiLinkNotice) void aiSetup.status();
+  }
   const on = Boolean(meeting.aiLinkProvider);
   byId('ai-link-detail').textContent = on ? (meeting.aiLinkBusy ? `${meeting.aiLinkLabel} is reading…` : meeting.aiLinkLabel) : 'Off';
   const banner = byId('ai-link-banner');
@@ -290,8 +326,10 @@ for (const button of document.querySelectorAll('[data-language-choice]')) {
 byId('mic').addEventListener('click', () => { void action('mute-microphone').catch(() => {}); });
 byId('computer').addEventListener('click', () => { void action('mute-computer').catch(() => {}); });
 byId('commentary').addEventListener('click', () => { void action('commentary').catch(() => {}); });
-byId('ai-link').addEventListener('change', (event) => { void action('ai-link', event.target.value).catch(() => {}); });
-byId('ai-link-off').addEventListener('click', () => { void action('ai-link', 'off').catch(() => {}); });
+byId('ai-link').addEventListener('change', (event) => { chooseAiLink(event.target.value); });
+// Opening the picker checks the sign-in again.
+for (const name of ['focus', 'pointerdown']) byId('ai-link').addEventListener(name, () => { void aiSetup?.refresh(); });
+byId('ai-link-off').addEventListener('click', () => { chooseAiLink('off'); });
 byId('hide').addEventListener('click', () => { void action('hide-companion').catch(() => {}); });
 byId('translation').addEventListener('click', () => { void action('translation').catch(() => {}); });
 byId('commentary-style').addEventListener('change', (event) => { void action('commentary-style', event.target.value).catch(() => {}); });
@@ -362,5 +400,6 @@ else {
     frame.classList.toggle('light', theme !== 'dark');
   }).catch(() => {});
   void refresh();
+  void aiSetup?.status();
   setInterval(() => { void refresh(); }, 250);
 }

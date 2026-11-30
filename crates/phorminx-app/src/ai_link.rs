@@ -82,11 +82,11 @@ impl AiProvider {
     /// What to tell the user when the CLI is missing.
     pub fn missing_message(self) -> String {
         match self {
-            Self::Claude => "Claude Code (claude.exe) was not found. Install Claude Code or the \
-                Claude desktop app and sign in, then try again."
+            Self::Claude => "Claude Code is not installed on this computer. Choose Install \
+                next to the AI link to install it, then sign in."
                 .into(),
-            Self::Codex => "The Codex CLI (codex.exe) was not found. Install the ChatGPT Codex \
-                app or CLI and sign in with your ChatGPT account, then try again."
+            Self::Codex => "The Codex CLI is not installed on this computer. Choose Install \
+                next to the AI link to install it, then sign in with your ChatGPT account."
                 .into(),
         }
     }
@@ -147,6 +147,15 @@ pub fn find_cli(provider: AiProvider, dirs: &SearchDirs) -> Option<PathBuf> {
     {
         return Some(found);
     }
+    // Installed by Phorminx (or anyone) with winget: PATH changes only reach
+    // processes started later, so look where winget puts portable packages.
+    if let Some(found) = dirs
+        .local_app_data
+        .as_ref()
+        .and_then(|root| find_winget_cli(provider, &root.join("Microsoft").join("WinGet")))
+    {
+        return Some(found);
+    }
     match provider {
         AiProvider::Claude => {
             // The native installer, then the copy the Claude desktop app keeps
@@ -168,6 +177,31 @@ pub fn find_cli(provider: AiProvider, dirs: &SearchDirs) -> Option<PathBuf> {
             .as_ref()
             .and_then(|root| newest_nested(&root.join("OpenAI").join("Codex").join("bin"), exe, 1)),
     }
+}
+
+/// `<winget>\Links\<exe>`, else the package folder
+/// `<winget>\Packages\<package id>_<source>\`. The Codex package keeps the
+/// release's own file name there.
+fn find_winget_cli(provider: AiProvider, winget: &Path) -> Option<PathBuf> {
+    let exe = provider.executable();
+    let link = winget.join("Links").join(exe);
+    if link.is_file() {
+        return Some(link);
+    }
+    let (package, names): (&str, &[&str]) = match provider {
+        AiProvider::Claude => (crate::ai_setup::CLAUDE_WINGET_ID, &["claude.exe"]),
+        AiProvider::Codex => (
+            crate::ai_setup::CODEX_WINGET_ID,
+            &["codex.exe", "codex-x86_64-pc-windows-msvc.exe"],
+        ),
+    };
+    let prefix = format!("{package}_");
+    std::fs::read_dir(winget.join("Packages"))
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .flat_map(|entry| names.iter().map(move |name| entry.path().join(name)))
+        .find(|path| path.is_file())
 }
 
 /// The most recently modified `exe` exactly `depth` folders below `root`.
@@ -942,6 +976,11 @@ fn run_events(
                 return Ok(reply.text);
             }
             RunOutcome::Finished { stderr, stdout, .. } => {
+                if crate::ai_setup::is_auth_error(&format!("{stdout}\n{stderr}")) {
+                    // The pages show Sign in for this provider from now on.
+                    crate::ai_setup::global().mark_auth_failed(provider);
+                    return Err(crate::ai_setup::sign_in_again_message(provider));
+                }
                 let detail = last_lines(
                     if stderr.trim().is_empty() {
                         &stdout

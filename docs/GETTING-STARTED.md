@@ -69,11 +69,25 @@ ChatGPT, which Phorminx wakes when something happens. It is off until you
 switch it on, and it is never needed: the local assistant keeps working
 without it.
 
-What you need: **Claude Code** (the `claude` command, or the Claude desktop
-app, which includes it) signed in with your Claude account, or the **Codex**
-app or CLI signed in with your ChatGPT account. The plain claude.ai and
-ChatGPT chat apps cannot be woken by another app, so Phorminx uses these two
-command-line tools. Only installed ones can be chosen.
+What you need: a Claude account (for Claude) or a ChatGPT account (for
+ChatGPT). Phorminx talks to them through **Claude Code** or the **Codex
+CLI**, because the plain claude.ai and ChatGPT chat apps cannot be woken by
+another app. **You do not need a terminal** for any of this:
+
+- If the tool is missing, the picker says "(not installed)". Choose it anyway
+  and select **Install**: Phorminx shows what it will install and from where
+  (Windows Package Manager, or Anthropic's official installer), and installs
+  it in the background after you confirm.
+- If you are not signed in, or your sign-in ran out, the picker says
+  "(sign in)" and Phorminx shows **Sign in**. Your browser opens the Claude or
+  ChatGPT sign-in page; sign in there and come back. Phorminx says "Signed in
+  to Claude" and switches the link on. If the page shows a code, paste it in
+  the box Phorminx shows. **Cancel** stops the sign-in.
+- If a sign-in runs out while the link is on, Phorminx says "Claude needs you
+  to sign in again." with the same **Sign in** button.
+
+The Claude desktop app already includes Claude Code, and the ChatGPT Codex
+app includes the Codex CLI; Phorminx finds those copies too.
 
 - **Meetings**: start the meeting, then choose **AI link → Claude** (or
   ChatGPT) in the companion. A banner says "Sending transcript to Claude"

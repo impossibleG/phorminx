@@ -1288,17 +1288,41 @@
     if (key !== state.aiLinkKey) { state.aiLinkKey = key; renderMessages(); }
   }
 
+  // Install and Sign in for the chosen provider (ai-setup.js). A provider that
+  // is not ready is not linked yet: the choice waits until the sign-in is done.
+  let pendingAiLink = '';
+  const aiSetup = window.PhorminxAiSetup?.create($('inv-ai-setup'), {
+    onReady(provider) {
+      if (pendingAiLink !== provider) return;
+      pendingAiLink = '';
+      void setAiLink(provider);
+    },
+    onError(message) { $('inv-assistant-notice').textContent = message; },
+  });
+
+  async function setAiLink(value) {
+    try {
+      await loadAiLink('set', value);
+      status(value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${AI_LINK_NAMES[value]}.`);
+    } catch (error) {
+      $('inv-assistant-notice').textContent = String(error);
+      renderAiLink();
+    }
+  }
+
   function renderAiLink() {
     const view = state.aiLink || {provider: '', label: '', available: [], replies: []};
     const select = $('inv-ai-link');
     const available = new Set(view.available);
     for (const option of select.options) {
       if (option.value === 'off') continue;
-      const missing = !available.has(option.value) && view.provider !== option.value;
-      option.disabled = missing;
-      option.textContent = `${AI_LINK_NAMES[option.value]} (${missing ? 'not installed' : 'AI link'})`;
+      const setupState = aiSetup ? aiSetup.state(option.value) : (available.has(option.value) ? 'ready' : 'not_installed');
+      const note = setupState === 'not_installed' ? 'not installed' : setupState === 'signed_out' || setupState === 'expired' ? 'sign in' : 'AI link';
+      option.textContent = `${AI_LINK_NAMES[option.value]} (${note})`;
     }
-    if (document.activeElement !== select) select.value = view.provider || 'off';
+    if (document.activeElement !== select) select.value = view.provider || pendingAiLink || 'off';
+    if (aiSetup && view.provider && !pendingAiLink) aiSetup.choose(view.provider);
+    if (aiSetup && !view.provider && !pendingAiLink) aiSetup.choose('');
     const banner = $('inv-ai-link-banner');
     banner.hidden = !view.provider;
     banner.textContent = view.provider ? `Sending your questions and this investigation's cards to ${view.label}.` : '';
@@ -1306,15 +1330,21 @@
     if (view.provider) $('inv-provider').textContent = `AI link · ${view.label}`;
   }
 
-  $('inv-ai-link').addEventListener('change', async (event) => {
-    try {
-      await loadAiLink('set', event.target.value);
-      status(event.target.value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${AI_LINK_NAMES[event.target.value]}.`);
-    } catch (error) {
-      $('inv-assistant-notice').textContent = String(error);
-      renderAiLink();
+  $('inv-ai-link').addEventListener('change', (event) => {
+    const value = event.target.value;
+    if (value === 'off' || !aiSetup || aiSetup.usable(value)) {
+      pendingAiLink = '';
+      aiSetup?.choose(value === 'off' ? '' : value);
+      void setAiLink(value);
+      return;
     }
+    pendingAiLink = value;
+    aiSetup.choose(value);
+    void aiSetup.refresh();
   });
+  // Opening the picker checks the sign-in again.
+  for (const name of ['focus', 'pointerdown']) $('inv-ai-link').addEventListener(name, () => { void aiSetup?.refresh(); });
+  void aiSetup?.status();
 
   function renderMessages() {
     const detail = state.detail;
@@ -1366,6 +1396,9 @@
     $('inv-suggest').textContent = view.state === 'suggesting' ? 'Suggesting…' : 'Suggest connections';
     const answering = state.aiLink?.provider ? `${state.aiLink.label} is answering…` : 'Answering from your cards…';
     $('inv-assistant-notice').textContent = busy ? (view.state === 'answering' ? answering : 'Looking for connections…') : view.notice || '';
+    // A run that failed on the sign-in marks the provider: read it again.
+    if (view.notice && view.notice !== state.aiLinkNotice) void aiSetup?.status();
+    state.aiLinkNotice = view.notice || '';
     if (state.assistantBusy && !busy && visible()) void refresh(true);
     state.assistantBusy = busy;
   }
