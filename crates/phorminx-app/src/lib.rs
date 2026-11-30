@@ -1,6 +1,7 @@
 //! Application orchestration for Phorminx.
 
 pub mod ai_link;
+pub mod ai_setup;
 pub mod benchmarks;
 pub mod feedback;
 pub mod feedback_status;
