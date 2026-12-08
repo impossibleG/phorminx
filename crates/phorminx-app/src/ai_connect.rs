@@ -46,7 +46,7 @@ const MAX_NAME_CHARS: usize = 40;
 const SETTINGS_FILE: &str = "ai-connect.json";
 /// The translation "model" that sends phrases to the connected AI. `@` never
 /// appears in an Ollama model name.
-pub const TRANSLATION_MODEL: &str = "@connected-ai";
+pub const TRANSLATION_MODEL: &str = phorminx_assistant::CONNECTED_AI_MODEL;
 /// Shown when the AI did not name itself.
 pub const DEFAULT_NAME: &str = "Your AI";
 

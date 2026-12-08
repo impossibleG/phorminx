@@ -143,7 +143,9 @@ if (-not $SkipBuild) {
     $shortBuildDrive = Mount-ShortBuildDrive -BackingDirectory $releaseTargetDirectory
     try {
         $env:CARGO_TARGET_DIR = "$shortBuildDrive\"
-        & cargo build --locked --release --package phorminx-app --features $features
+        # Build this checkout, whatever folder the script was started from.
+        $manifest = Join-Path $repositoryRoot "Cargo.toml"
+        & cargo build --locked --release --manifest-path $manifest --package phorminx-app --features $features
         if ($LASTEXITCODE -ne 0) {
             throw "The desktop release build failed with exit code $LASTEXITCODE."
         }

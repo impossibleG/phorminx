@@ -5,6 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The translation model that sends phrases to the AI connected to Phorminx
+/// ("Your AI"). `@` never appears in an Ollama model name.
+pub const CONNECTED_AI_MODEL: &str = "@connected-ai";
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AssistantConfig {
@@ -169,6 +173,15 @@ impl ConfigStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn translation_by_the_connected_ai_is_allowed() {
+        let config = AssistantConfig {
+            translation_language: "Portuguese".into(),
+            translation_model: CONNECTED_AI_MODEL.into(),
+            ..AssistantConfig::default()
+        };
+        assert!(config.validate().is_ok());
+    }
     #[test]
     fn old_meeting_config_has_no_translation_and_dual_options_round_trip() {
         let mut config: AssistantConfig =

@@ -423,6 +423,40 @@ impl DeliveryAttempt {
         self.action == *action && self.text == text
     }
 }
+/// Reads the assistant settings. A read that fails is tried again briefly (a
+/// save by another part of Phorminx may be replacing the file), and a final
+/// failure says exactly what went wrong, for the lifecycle log.
+fn load_assistant_config(
+    config_store: &ConfigStore,
+    path: &std::path::Path,
+) -> Result<phorminx_assistant::AssistantConfig, String> {
+    let mut last = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(150));
+        }
+        match config_store.load() {
+            Ok(config) => return Ok(config),
+            Err(error) => last = Some(error),
+        }
+    }
+    let error = last.map(|error| error.to_string()).unwrap_or_default();
+    let detail = match std::fs::read(path) {
+        Err(io) => format!("reading the file failed: {io}"),
+        Ok(bytes) => {
+            match serde_json::from_slice::<phorminx_assistant::AssistantConfig>(&bytes) {
+                Err(parse) => format!("the file is not valid: {parse}"),
+                Ok(config) => match config.validate() {
+                    Err(invalid) => format!("a value is not allowed: {invalid:?}"),
+                    Ok(()) => "the file reads fine on a second look".to_owned(),
+                },
+            }
+        }
+    };
+    Err(format!(
+        "the meeting assistant settings could not be read ({error} Detail: {detail})"
+    ))
+}
 impl Host {
     fn new(store: SettingsStore) -> Result<Self, String> {
         let directory = store
@@ -430,9 +464,7 @@ impl Host {
             .parent()
             .ok_or("Settings directory unavailable.")?;
         let config_store = ConfigStore::new(directory.join("assistant.json"));
-        let config = config_store
-            .load()
-            .map_err(|e| format!("the meeting assistant settings could not be read ({e})"))?;
+        let config = load_assistant_config(&config_store, &directory.join("assistant.json"))?;
         let db = Persistence::open_with_busy_timeout(
             directory.join("phorminx.db"),
             Duration::from_millis(50),
