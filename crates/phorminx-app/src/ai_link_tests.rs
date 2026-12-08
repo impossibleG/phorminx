@@ -95,6 +95,7 @@ fn start_kind(provider: AiProvider, cli: Arc<FakeCli>, kind: LinkKind) -> Harnes
             title: "Weekly sync".into(),
             store: store.clone(),
             timeout: Duration::from_secs(5),
+            connect: None,
         },
         cli,
         Box::new(move |output: LinkOutput| {
@@ -655,6 +656,7 @@ fn real_cli_starts_and_resumes_a_thread() {
                 title: "Phorminx connection test".into(),
                 store: store.clone(),
                 timeout: RUN_TIMEOUT,
+                connect: None,
             },
             Arc::new(ProcessRunner),
             Box::new(move |output: LinkOutput| {

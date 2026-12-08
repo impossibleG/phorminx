@@ -80,6 +80,7 @@ pub fn status_args(provider: AiProvider) -> Vec<String> {
     match provider {
         AiProvider::Claude => vec!["auth".into(), "status".into(), "--json".into()],
         AiProvider::Codex => vec!["login".into(), "status".into()],
+        AiProvider::Connected => Vec::new(),
     }
 }
 
@@ -200,6 +201,7 @@ pub fn check_status(provider: AiProvider, program: Option<&Path>, runner: &dyn R
             }
         }
         AiProvider::Codex => parse_codex_status(success, &output),
+        AiProvider::Connected => CliState::Unknown,
     }
 }
 
@@ -375,6 +377,7 @@ pub fn login_args(provider: AiProvider) -> Vec<String> {
     match provider {
         AiProvider::Claude => vec!["auth".into(), "login".into(), "--claudeai".into()],
         AiProvider::Codex => vec!["login".into()],
+        AiProvider::Connected => Vec::new(),
     }
 }
 
@@ -479,13 +482,20 @@ impl InstallTools {
 
 /// Picks the install method: winget first, then the vendor's own installer.
 pub fn install_plan(provider: AiProvider, tools: &InstallTools) -> InstallPlan {
+    if provider == AiProvider::Connected {
+        return InstallPlan {
+            provider,
+            method: InstallMethod::OpenPage(String::new()),
+            summary: "Your AI needs nothing installed by Phorminx.".into(),
+        };
+    }
     let (id, name, source) = match provider {
         AiProvider::Claude => (
             CLAUDE_WINGET_ID,
             "Claude Code",
             "downloads.claude.ai (Anthropic)",
         ),
-        AiProvider::Codex => (
+        AiProvider::Codex | AiProvider::Connected => (
             CODEX_WINGET_ID,
             "the Codex CLI",
             "github.com/openai/codex (OpenAI)",
@@ -547,7 +557,7 @@ pub fn install_plan(provider: AiProvider, tools: &InstallTools) -> InstallPlan {
                       Claude Code page."
                 .into(),
         },
-        (AiProvider::Codex, _) => InstallPlan {
+        (AiProvider::Codex | AiProvider::Connected, _) => InstallPlan {
             provider,
             method: InstallMethod::OpenPage(CODEX_DOWNLOAD_PAGE.into()),
             summary: format!(
@@ -615,7 +625,8 @@ struct State {
 fn slot(provider: AiProvider) -> usize {
     match provider {
         AiProvider::Claude => 0,
-        AiProvider::Codex => 1,
+        // Never stored: "Your AI" has no CLI status (`handle` refuses it).
+        AiProvider::Codex | AiProvider::Connected => 1,
     }
 }
 
@@ -628,6 +639,12 @@ pub struct SetupView {
     pub task: Option<TaskView>,
     /// Set by `install_plan`: what will be installed, for the one confirm.
     pub plan: Option<PlanView>,
+    /// "Your AI": the local endpoint and the AI connected to it.
+    pub connect: crate::ai_connect::ConnectView,
+    /// Set by `connect`: the text to paste into the AI.
+    pub instructions: Option<String>,
+    /// Set by `connect`: the instructions are on the clipboard.
+    pub copied: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -670,6 +687,7 @@ pub fn product_name(provider: AiProvider) -> &'static str {
     match provider {
         AiProvider::Claude => "Claude Code",
         AiProvider::Codex => "Codex",
+        AiProvider::Connected => "Your AI",
     }
 }
 
@@ -735,9 +753,9 @@ impl AiSetup {
     }
 
     pub fn view(&self) -> SetupView {
+        let connect = crate::ai_connect::global().view();
         let state = self.lock();
-        SetupView {
-            providers: AiProvider::ALL
+        let mut providers: Vec<ProviderStatusView> = AiProvider::ALL
                 .into_iter()
                 .map(|provider| ProviderStatusView {
                     key: provider.key().into(),
@@ -748,7 +766,31 @@ impl AiSetup {
                         .unwrap_or("checking")
                         .into(),
                 })
-                .collect(),
+                .collect();
+        // "Your AI" is ready while an AI is connected; `waiting` while the
+        // endpoint is open and nobody connected yet; `off` before that.
+        providers.push(ProviderStatusView {
+            key: AiProvider::Connected.key().into(),
+            label: if connect.connected {
+                connect.name.clone()
+            } else {
+                crate::ai_connect::DEFAULT_NAME.into()
+            },
+            product: product_name(AiProvider::Connected).into(),
+            state: if connect.connected {
+                "ready"
+            } else if connect.on {
+                "waiting"
+            } else {
+                "off"
+            }
+            .into(),
+        });
+        SetupView {
+            providers,
+            connect,
+            instructions: None,
+            copied: false,
             checking: state.checking,
             task: state.task.as_ref().map(|task| TaskView {
                 provider: task.provider.key().into(),
@@ -1191,9 +1233,30 @@ pub fn handle(
     let provider = || {
         provider
             .and_then(AiProvider::parse)
+            .filter(|provider| *provider != AiProvider::Connected)
             .ok_or_else(|| "Choose Claude or ChatGPT.".to_owned())
     };
+    let hub = crate::ai_connect::global();
     match action {
+        // "Your AI": open the endpoint and copy the instructions.
+        "connect" => {
+            let instructions = hub.instructions()?;
+            let copied = arboard::Clipboard::new()
+                .and_then(|mut clipboard| clipboard.set_text(instructions.clone()))
+                .is_ok();
+            let mut view = setup.view();
+            view.instructions = Some(instructions);
+            view.copied = copied;
+            Ok(view)
+        }
+        "disconnect" => {
+            hub.disconnect();
+            Ok(setup.view())
+        }
+        "connect_off" => {
+            hub.turn_off();
+            Ok(setup.view())
+        }
         "status" => Ok(setup.ensure_checked()),
         "refresh" => Ok(setup.refresh()),
         "sign_in" => setup.sign_in_static(provider()?),

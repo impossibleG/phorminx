@@ -210,7 +210,9 @@ pub fn uses(settings: &Settings, assistant: &AssistantConfig) -> Vec<(String, St
         add(&assistant.provider.model, "Investigations");
     }
     add(&assistant.fallback_model, "Meeting fallback");
-    add(&assistant.translation_model, "Live translation");
+    if assistant.translation_model != crate::ai_connect::TRANSLATION_MODEL {
+        add(&assistant.translation_model, "Live translation");
+    }
     for action in &assistant.actions {
         if action.payload_mode != ActionPayloadMode::Template {
             add(&action.payload_model, &format!("Action: {}", action.name));

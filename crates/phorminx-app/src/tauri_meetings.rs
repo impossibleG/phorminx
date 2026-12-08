@@ -430,8 +430,8 @@ fn meeting_event(
         "commentary" => WorkspaceEvent::SetAutoCommentary(!snapshot.auto_commentary_enabled),
         "ai-link" => match value.unwrap_or_default() {
             "" | "off" => WorkspaceEvent::SetAiLink(None),
-            provider @ ("claude" | "codex") => WorkspaceEvent::SetAiLink(Some(provider.into())),
-            _ => return Err("Choose Claude or ChatGPT.".into()),
+            provider @ ("claude" | "codex" | "connected") => WorkspaceEvent::SetAiLink(Some(provider.into())),
+            _ => return Err("Choose Claude, ChatGPT or Your AI.".into()),
         },
         "commentary-interval" => {
             let seconds = value
@@ -557,7 +557,10 @@ pub(crate) fn meeting_save_translation(
         let snapshot = meeting
             .snapshot_after(u64::MAX)
             .ok_or("Meeting state is temporarily busy. Please retry.")?;
-        if !snapshot.available_models.iter().any(|name| name == model) {
+        // "Your AI" (`ai_connect`) needs no local model.
+        if model != crate::ai_connect::TRANSLATION_MODEL
+            && !snapshot.available_models.iter().any(|name| name == model)
+        {
             return Err("Choose an installed local model for translation.".into());
         }
     }

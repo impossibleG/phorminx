@@ -107,7 +107,7 @@ pub struct AiLinkView {
 #[serde(rename_all = "camelCase")]
 pub struct AiLinkReply {
     pub id: i64,
-    pub label: &'static str,
+    pub label: String,
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -389,6 +389,9 @@ fn provider_label(config: &ProviderConfig) -> String {
 impl InvestigationAssistant {
     pub fn new(service: Arc<InvestigationService>, assistant_config: PathBuf) -> Self {
         let store = assistant_config.parent().map(LinkStore::new);
+        if let Some(dir) = assistant_config.parent() {
+            crate::ai_connect::global().attach_profile(dir);
+        }
         Self {
             service,
             links: Arc::new(Mutex::new(Links {
@@ -832,10 +835,7 @@ impl InvestigationAssistant {
             .ok_or("AI link storage is unavailable.")?;
         let program = match links.program.clone() {
             Some(program) => program,
-            None => Self::availability(links)
-                .get(provider)
-                .cloned()
-                .ok_or_else(|| provider.missing_message())?,
+            None => Self::availability(links).program(provider)?,
         };
         let title = self
             .service
@@ -903,6 +903,7 @@ impl InvestigationAssistant {
                 title,
                 store,
                 timeout: RUN_TIMEOUT,
+                connect: None,
             },
             Arc::clone(&links.runner),
             sink,
@@ -1047,7 +1048,7 @@ impl InvestigationAssistant {
     ) -> Result<AiLinkView, String> {
         let provider = match provider.map(str::trim) {
             None | Some("" | "off") => None,
-            Some(key) => Some(AiProvider::parse(key).ok_or("Choose Claude or ChatGPT.")?),
+            Some(key) => Some(AiProvider::parse(key).ok_or("Choose Claude, ChatGPT or Your AI.")?),
         };
         if self
             .run
@@ -1310,7 +1311,7 @@ mod tests {
             view.replies,
             vec![AiLinkReply {
                 id: messages[1].id,
-                label: "Claude"
+                label: "Claude".into()
             }]
         );
 

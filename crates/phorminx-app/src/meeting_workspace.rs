@@ -440,6 +440,7 @@ impl Host {
         .map_err(|_| "Meeting storage could not open.")?;
         let (job_tx, job_rx) = mpsc::sync_channel(64);
         let ai = AiLinkState::new(Some(LinkStore::new(directory)));
+        crate::ai_connect::global().attach_profile(directory);
         let mut host = Self {
             translation: None,
             store,
@@ -2541,13 +2542,12 @@ impl Host {
                 }
                 self.view.messages.push(ChatLine {
                     role: if message.role == "user" {
-                        "You"
+                        "You".to_owned()
                     } else if let Some(provider) = link_reply {
                         provider.label()
                     } else {
-                        "Assistant"
-                    }
-                    .into(),
+                        "Assistant".to_owned()
+                    },
                     text,
                     status: if message.text_truncated {
                         "preview"
@@ -3041,12 +3041,12 @@ impl Host {
             }
             return Ok(());
         };
-        let provider = AiProvider::parse(&key).ok_or("Choose Claude or ChatGPT.")?;
+        let provider = AiProvider::parse(&key).ok_or("Choose Claude, ChatGPT or Your AI.")?;
         if self.note_capture {
             return Err("AI link is for meetings, not voice notes.".into());
         }
         let id = self.view.session_id.ok_or(
-            "Start the meeting first (with meeting history on), then link it to Claude or ChatGPT.",
+            "Start the meeting first (with meeting history on), then link it to an AI.",
         )?;
         let store = self
             .ai
@@ -3057,10 +3057,7 @@ impl Host {
         self.view.ai_link_available = available.keys();
         let program = match self.ai.program.clone() {
             Some(program) => program,
-            None => available
-                .get(provider)
-                .cloned()
-                .ok_or_else(|| provider.missing_message())?,
+            None => available.program(provider)?,
         };
         if self.ai.open().map(AiLink::provider) == Some(provider) && self.ai.session == Some(id) {
             return Ok(());
@@ -3084,6 +3081,7 @@ impl Host {
                 title: self.view.title.clone(),
                 store,
                 timeout: RUN_TIMEOUT,
+                connect: None,
             },
             Arc::clone(&self.ai.runner),
             Box::new(move |output: LinkOutput| {
