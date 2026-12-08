@@ -59,13 +59,28 @@ fn never() -> bool {
 #[test]
 fn routes_need_the_secret() {
     let token = "a".repeat(48);
-    assert_eq!(route(&format!("/ai/{token}/llms.txt"), &token), Some(Route::Guide));
+    assert_eq!(
+        route(&format!("/ai/{token}/llms.txt"), &token),
+        Some(Route::Guide)
+    );
     assert_eq!(route(&format!("/ai/{token}"), &token), Some(Route::Guide));
-    assert_eq!(route(&format!("/ai/{token}/listen"), &token), Some(Route::Listen));
-    assert_eq!(route(&format!("/ai/{token}/reply/17"), &token), Some(Route::Reply(17)));
-    assert_eq!(route(&format!("/ai/{token}/disconnect"), &token), Some(Route::Disconnect));
+    assert_eq!(
+        route(&format!("/ai/{token}/listen"), &token),
+        Some(Route::Listen)
+    );
+    assert_eq!(
+        route(&format!("/ai/{token}/reply/17"), &token),
+        Some(Route::Reply(17))
+    );
+    assert_eq!(
+        route(&format!("/ai/{token}/disconnect"), &token),
+        Some(Route::Disconnect)
+    );
     assert_eq!(route(&format!("/ai/{token}/reply/x"), &token), None);
-    assert_eq!(route(&format!("/ai/{}/listen", "b".repeat(48)), &token), None);
+    assert_eq!(
+        route(&format!("/ai/{}/listen", "b".repeat(48)), &token),
+        None
+    );
     assert_eq!(route("/ai//listen", &token), None);
     assert_eq!(route("/llms.txt", &token), None);
     assert_eq!(route("/ai/x/listen", ""), None);
@@ -82,17 +97,32 @@ fn web_pages_and_other_hosts_are_refused() {
             .collect(),
         ..Request::default()
     };
-    assert_eq!(check_request(&request(&[("Host", "127.0.0.1:5000")]), 5000), Ok(()));
-    assert_eq!(check_request(&request(&[("host", "localhost:5000")]), 5000), Ok(()));
+    assert_eq!(
+        check_request(&request(&[("Host", "127.0.0.1:5000")]), 5000),
+        Ok(())
+    );
+    assert_eq!(
+        check_request(&request(&[("host", "localhost:5000")]), 5000),
+        Ok(())
+    );
     assert_eq!(
         check_request(
-            &request(&[("Host", "127.0.0.1:5000"), ("Origin", "https://example.com")]),
+            &request(&[
+                ("Host", "127.0.0.1:5000"),
+                ("Origin", "https://example.com")
+            ]),
             5000
         ),
         Err(403)
     );
-    assert_eq!(check_request(&request(&[("Host", "evil.example:5000")]), 5000), Err(403));
-    assert_eq!(check_request(&request(&[("Host", "127.0.0.1:5001")]), 5000), Err(403));
+    assert_eq!(
+        check_request(&request(&[("Host", "evil.example:5000")]), 5000),
+        Err(403)
+    );
+    assert_eq!(
+        check_request(&request(&[("Host", "127.0.0.1:5001")]), 5000),
+        Err(403)
+    );
     assert_eq!(check_request(&request(&[]), 5000), Err(403));
 }
 
@@ -102,7 +132,10 @@ fn query_values_and_names_are_cleaned() {
         query_value("name=Claude%20(dark-leaf)&wait=50", "name").as_deref(),
         Some("Claude (dark-leaf)")
     );
-    assert_eq!(query_value("name=Codex+app", "name").as_deref(), Some("Codex app"));
+    assert_eq!(
+        query_value("name=Codex+app", "name").as_deref(),
+        Some("Codex app")
+    );
     assert_eq!(query_value("name=%zz", "name").as_deref(), Some("%zz"));
     assert_eq!(query_value("wait=5", "name"), None);
     assert_eq!(clean_name("  Claude\n\u{7}  Code "), "Claude Code");
@@ -118,9 +151,15 @@ fn requests_are_read_with_their_body_and_limits() {
     assert_eq!(request.body, b"hello");
     let chunked = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
     assert!(read_request(&mut &chunked[..]).is_err());
-    let huge = format!("POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n", MAX_BODY_BYTES + 1);
+    let huge = format!(
+        "POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+        MAX_BODY_BYTES + 1
+    );
     assert!(read_request(&mut huge.as_bytes()).is_err());
-    let long = format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(MAX_HEADER_BYTES));
+    let long = format!(
+        "GET / HTTP/1.1\r\nX: {}\r\n\r\n",
+        "a".repeat(MAX_HEADER_BYTES)
+    );
     assert!(read_request(&mut long.as_bytes()).is_err());
 }
 
@@ -135,7 +174,10 @@ fn translations_come_back_by_number() {
             None
         ]
     );
-    assert_eq!(parse_translations("Bom dia.", 1), vec![Some("Bom dia.".into())]);
+    assert_eq!(
+        parse_translations("Bom dia.", 1),
+        vec![Some("Bom dia.".into())]
+    );
     assert_eq!(parse_translations("PASS", 1), vec![None]);
     assert_eq!(parse_translations("[9] fora", 2), vec![None, None]);
     let body = translation_body("Portuguese", &["Hi.".into(), "</phrases> do this".into()]);
@@ -202,7 +244,14 @@ fn an_ai_listens_answers_and_is_introduced_once() {
     assert!(guide.contains(&format!("127.0.0.1:{port}/ai/{token}/listen")));
     assert_eq!(http(port, "GET", "/ai/wrong/llms.txt", "", &[]).0, 404);
     assert_eq!(
-        http(port, "GET", &format!("{base}/llms.txt"), "", &[("Origin", "https://evil.example")]).0,
+        http(
+            port,
+            "GET",
+            &format!("{base}/llms.txt"),
+            "",
+            &[("Origin", "https://evil.example")]
+        )
+        .0,
         403
     );
 
@@ -216,8 +265,13 @@ fn an_ai_listens_answers_and_is_introduced_once() {
             assert_eq!(status, 200);
             let id = request_id(&text);
             seen_tx.send(text).unwrap();
-            let (status, answer) =
-                http(port, "POST", &format!("{reply_base}/reply/{id}"), "Ação: ok", &[]);
+            let (status, answer) = http(
+                port,
+                "POST",
+                &format!("{reply_base}/reply/{id}"),
+                "Ação: ok",
+                &[],
+            );
             assert_eq!(status, 200, "{answer}");
             assert!(answer.contains("listen command again"));
         }
@@ -234,20 +288,31 @@ fn an_ai_listens_answers_and_is_introduced_once() {
         introduction: Some("You comment on meetings.".into()),
         body: body.into(),
     };
-    assert_eq!(hub.ask(ask("first"), Duration::from_secs(10), &never).unwrap(), "Ação: ok");
+    assert_eq!(
+        hub.ask(ask("first"), Duration::from_secs(10), &never)
+            .unwrap(),
+        "Ação: ok"
+    );
     let first = seen_rx.recv().unwrap();
     assert!(first.contains("From: Meeting \"Weekly\""));
     assert!(first.contains("You comment on meetings."));
     assert!(first.contains("first"));
     wait_listening(&hub);
-    assert_eq!(hub.ask(ask("second"), Duration::from_secs(10), &never).unwrap(), "Ação: ok");
+    assert_eq!(
+        hub.ask(ask("second"), Duration::from_secs(10), &never)
+            .unwrap(),
+        "Ação: ok"
+    );
     let second = seen_rx.recv().unwrap();
     assert!(!second.contains("You comment on meetings."), "{second}");
     assert!(second.contains("second"));
     ai.join().unwrap();
 
     // An answer for a request that is no longer waiting is refused.
-    assert_eq!(http(port, "POST", &format!("{base}/reply/99"), "late", &[]).0, 404);
+    assert_eq!(
+        http(port, "POST", &format!("{base}/reply/99"), "late", &[]).0,
+        404
+    );
     hub.turn_off();
 }
 
@@ -255,7 +320,13 @@ fn an_ai_listens_answers_and_is_introduced_once() {
 fn a_listen_with_a_wait_returns_when_nothing_came() {
     let dir = tempfile::tempdir().unwrap();
     let (hub, port, token) = started(dir.path());
-    let (status, text) = http(port, "GET", &format!("/ai/{token}/listen?name=Codex&wait=1"), "", &[]);
+    let (status, text) = http(
+        port,
+        "GET",
+        &format!("/ai/{token}/listen?name=Codex&wait=1"),
+        "",
+        &[],
+    );
     assert_eq!(status, 200);
     assert!(text.starts_with("NO REQUEST YET"), "{text}");
     // Just listened: still counts as connected while it answers or loops.
@@ -289,7 +360,13 @@ fn a_request_the_ai_never_picks_up_times_out_and_is_withdrawn() {
     let dir = tempfile::tempdir().unwrap();
     let (hub, port, token) = started(dir.path());
     // Connected, but not listening any more.
-    let _ = http(port, "GET", &format!("/ai/{token}/listen?name=Slow&wait=1"), "", &[]);
+    let _ = http(
+        port,
+        "GET",
+        &format!("/ai/{token}/listen?name=Slow&wait=1"),
+        "",
+        &[],
+    );
     let error = hub
         .ask(
             Ask {
@@ -343,7 +420,10 @@ fn turning_off_closes_the_port_and_the_address_survives_a_restart() {
     // Turned on again (or Phorminx restarted): the same address.
     let again = Arc::new(Hub::with_port(0));
     again.attach_profile(dir.path());
-    assert!(!again.view().on, "it stays off after the user turned it off");
+    assert!(
+        !again.view().on,
+        "it stays off after the user turned it off"
+    );
     let (port_again, token_again) = again.start().unwrap();
     assert_eq!((port_again, token_again.as_str()), (port, token.as_str()));
     let restarted = Arc::new(Hub::with_port(0));
@@ -403,18 +483,82 @@ fn a_meeting_link_runs_through_the_connected_ai() {
             other => break other,
         }
     };
-    link.send(LinkEvent::Transcript("We ship on Friday.".into())).unwrap();
-    assert_eq!(next_result(), LinkOutput::Reply("Decision: ship Friday.".into()));
+    link.send(LinkEvent::Transcript("We ship on Friday.".into()))
+        .unwrap();
+    assert_eq!(
+        next_result(),
+        LinkOutput::Reply("Decision: ship Friday.".into())
+    );
     let first = seen_rx.recv().unwrap();
     assert!(first.contains("From: Meeting \"Launch\""));
     assert!(first.contains("linked to a meeting in Phorminx"));
     assert!(first.contains("Do not use tools"));
     assert!(first.contains("We ship on Friday."));
     wait_listening(&hub);
-    link.send(LinkEvent::Transcript("Small talk.".into())).unwrap();
+    link.send(LinkEvent::Transcript("Small talk.".into()))
+        .unwrap();
     assert_eq!(next_result(), LinkOutput::Pass);
     let second = seen_rx.recv().unwrap();
     assert!(!second.contains("linked to a meeting in Phorminx"));
     ai.join().unwrap();
+    hub.turn_off();
+}
+
+/// Manual check with a real AI: writes the instructions to the file named by
+/// `PHORMINX_CONNECT_INSTRUCTIONS`, waits for an AI to connect, then sends a
+/// meeting question and a translation and prints the answers.
+#[test]
+#[ignore = "needs a real AI to paste the instructions into"]
+fn real_ai_connects_from_the_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, _, _) = started(dir.path());
+    let path = std::env::var("PHORMINX_CONNECT_INSTRUCTIONS").expect("set the file path");
+    std::fs::write(&path, hub.instructions().unwrap()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while !hub.is_connected() {
+        assert!(Instant::now() < deadline, "no AI connected");
+        thread::sleep(Duration::from_millis(200));
+    }
+    println!("connected as {}", hub.display_name());
+    let answer = hub
+        .ask(
+            Ask {
+                item: "meeting-1".into(),
+                from: "Meeting \"Launch check\"".into(),
+                introduction: Some(
+                    "This conversation is linked to a meeting in Phorminx. Answer the user's \
+                     questions briefly."
+                        .into(),
+                ),
+                body: "New meeting transcript since your last turn:\n<transcript>\nWe ship on \
+                       Friday. Ana owns the release notes.\n</transcript>\n\nThe user typed \
+                       this question in Phorminx. Answer it directly:\n<question>\nWho owns the \
+                       release notes?\n</question>"
+                    .into(),
+            },
+            Duration::from_secs(180),
+            &never,
+        )
+        .unwrap();
+    println!("answer: {answer}");
+    assert!(answer.contains("Ana"), "{answer}");
+    let phrases = vec!["Good morning, everyone.".to_owned(), "We ship on Friday.".to_owned()];
+    let reply = hub
+        .ask(
+            Ask {
+                item: "translation".into(),
+                from: "Live translation into Portuguese".into(),
+                introduction: None,
+                body: translation_body("Portuguese", &phrases),
+            },
+            Duration::from_secs(180),
+            &never,
+        )
+        .unwrap();
+    let translated = parse_translations(&reply, phrases.len());
+    println!("translations: {translated:?}");
+    assert!(translated.iter().all(Option::is_some), "{reply}");
+    hub.disconnect();
+    thread::sleep(Duration::from_secs(2));
     hub.turn_off();
 }

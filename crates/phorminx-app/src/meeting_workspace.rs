@@ -3045,9 +3045,10 @@ impl Host {
         if self.note_capture {
             return Err("AI link is for meetings, not voice notes.".into());
         }
-        let id = self.view.session_id.ok_or(
-            "Start the meeting first (with meeting history on), then link it to an AI.",
-        )?;
+        let id = self
+            .view
+            .session_id
+            .ok_or("Start the meeting first (with meeting history on), then link it to an AI.")?;
         let store = self
             .ai
             .store
@@ -3247,7 +3248,7 @@ impl Host {
                 };
                 if self.view.session_id == Some(session) {
                     self.view.messages.push(ChatLine {
-                        role: label.into(),
+                        role: label,
                         text: text.clone(),
                         status: "complete".into(),
                         kind: "ai-link".into(),

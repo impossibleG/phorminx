@@ -170,7 +170,7 @@ function renderItems(meeting) {
   if (!currentItems.length) appendText(byId('items-list'), 'empty', 'No items yet. Add what must not be forgotten; the assistant keeps them in mind.', 'li');
 }
 
-const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT', connected: 'Your AI'};
 
 // Install and Sign in for the chosen provider (ai-setup.js). A provider that
 // is not ready is not linked yet: the choice waits until the sign-in is done.
@@ -208,7 +208,7 @@ function renderAiLink(meeting) {
   for (const option of select.options) {
     if (option.value === 'off') continue;
     const state = aiSetup ? aiSetup.state(option.value) : (available.has(option.value) ? 'ready' : 'not_installed');
-    const note = state === 'not_installed' ? ' (not installed)' : state === 'signed_out' || state === 'expired' ? ' (sign in)' : '';
+    const note = state === 'not_installed' ? ' (not installed)' : state === 'signed_out' || state === 'expired' ? ' (sign in)' : state === 'off' || state === 'waiting' ? ' (connect)' : '';
     option.textContent = `${AI_LINK_NAMES[option.value]}${note}`;
   }
   if (document.activeElement !== select) select.value = meeting.aiLinkProvider || pendingAiLink || 'off';
@@ -275,7 +275,8 @@ function render(meeting) {
   translation.classList.toggle('on', meeting.translationActive);
   translation.setAttribute('aria-checked', String(meeting.translationActive));
   translation.setAttribute('aria-disabled', String(!configured));
-  const detail = configured ? `${meeting.translationLanguage} · ${meeting.translationModel}` : 'Set up in Meeting settings';
+  const modelName = window.PhorminxAiSetup?.translationModelName(meeting.translationModel) || meeting.translationModel;
+  const detail = configured ? `${meeting.translationLanguage} · ${modelName}` : 'Set up in Meeting settings';
   byId('translation-detail').textContent = detail;
   translation.title = configured ? `Translation to ${detail}` : 'Choose a language and model in Meeting settings';
   frame.classList.toggle('translation-off', !meeting.translationActive && !meeting.translations.length);

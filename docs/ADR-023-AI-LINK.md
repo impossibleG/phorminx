@@ -199,6 +199,9 @@ suggestions still use the local assistant.
 
 ### Not included
 
+A third choice, Your AI, connects any AI the user already runs (including
+live translation): see [ADR-024](ADR-024-CONNECT-ANY-AI.md).
+
 Live translation stays local: a CLI turn takes seconds to start, too slow for
 phrase-by-phrase translation. The older egui shell (builds without
 `tauri-shell`) has no AI link control.

@@ -7,5 +7,6 @@
 .ai-setup button{border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;border-radius:4px;padding:3px 10px;font:inherit;cursor:pointer}
 .ai-setup button.ai-setup-primary{border-color:var(--accent,var(--inv-accent,#3b82f6));background:var(--accent,var(--inv-accent,#3b82f6));color:#fff}
 .ai-setup button:focus-visible,.ai-setup input:focus-visible{outline:2px solid var(--accent,var(--inv-accent,#3b82f6));outline-offset:1px}
+.ai-setup-instructions{width:100%;box-sizing:border-box;resize:vertical;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;border-radius:4px;padding:5px 7px;font:inherit;font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
 .ai-setup-code{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ai-setup-code input{flex:1 1 160px;min-width:0;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;border-radius:4px;padding:3px 7px;font:inherit}

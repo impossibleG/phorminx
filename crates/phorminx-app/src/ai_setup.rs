@@ -756,17 +756,17 @@ impl AiSetup {
         let connect = crate::ai_connect::global().view();
         let state = self.lock();
         let mut providers: Vec<ProviderStatusView> = AiProvider::ALL
-                .into_iter()
-                .map(|provider| ProviderStatusView {
-                    key: provider.key().into(),
-                    label: provider.label().into(),
-                    product: product_name(provider).into(),
-                    state: state.status[slot(provider)]
-                        .map(CliState::key)
-                        .unwrap_or("checking")
-                        .into(),
-                })
-                .collect();
+            .into_iter()
+            .map(|provider| ProviderStatusView {
+                key: provider.key().into(),
+                label: provider.label(),
+                product: product_name(provider).into(),
+                state: state.status[slot(provider)]
+                    .map(CliState::key)
+                    .unwrap_or("checking")
+                    .into(),
+            })
+            .collect();
         // "Your AI" is ready while an AI is connected; `waiting` while the
         // endpoint is open and nobody connected yet; `off` before that.
         providers.push(ProviderStatusView {

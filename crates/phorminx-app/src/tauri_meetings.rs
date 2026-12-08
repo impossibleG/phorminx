@@ -430,7 +430,9 @@ fn meeting_event(
         "commentary" => WorkspaceEvent::SetAutoCommentary(!snapshot.auto_commentary_enabled),
         "ai-link" => match value.unwrap_or_default() {
             "" | "off" => WorkspaceEvent::SetAiLink(None),
-            provider @ ("claude" | "codex" | "connected") => WorkspaceEvent::SetAiLink(Some(provider.into())),
+            provider @ ("claude" | "codex" | "connected") => {
+                WorkspaceEvent::SetAiLink(Some(provider.into()))
+            }
             _ => return Err("Choose Claude, ChatGPT or Your AI.".into()),
         },
         "commentary-interval" => {

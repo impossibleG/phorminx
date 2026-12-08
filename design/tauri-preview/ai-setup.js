@@ -2,10 +2,15 @@
 // whether Claude Code and the Codex CLI are installed and signed in, and the
 // in-app Install and Sign in flows. The processes run hidden in Phorminx; the
 // user never needs a terminal. Backend: `ai_link_setup` (ai_setup.rs).
+//
+// "Your AI" (key `connected`) is any AI the user connects by pasting the
+// instructions Phorminx copies (ai_connect.rs). It is ready while connected.
 (function () {
   const invoke = window.__TAURI__?.core?.invoke;
-  const NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+  const NAMES = {claude: 'Claude', codex: 'ChatGPT', connected: 'Your AI'};
   const PRODUCTS = {claude: 'Claude Code', codex: 'the Codex CLI'};
+  // The translation "model" that sends phrases to the connected AI.
+  const CONNECTED_TRANSLATION = '@connected-ai';
 
   function node(tag, className, text) {
     const element = document.createElement(tag);
@@ -31,6 +36,10 @@
     let lastRefresh = 0;
     let handledTask = '';
     let renderedKey = '';
+    // The instructions last copied, kept to show again.
+    let instructions = '';
+    let copied = false;
+    let wasConnected = false;
 
     function stateOf(key) {
       return view?.providers?.find((provider) => provider.key === key)?.state || 'checking';
@@ -57,6 +66,9 @@
     }
 
     function afterUpdate() {
+      const connected = stateOf('connected') === 'ready';
+      if (connected && !wasConnected && chosen === 'connected') onReady('connected');
+      wasConnected = connected;
       const task = view?.task;
       if (task && task.phase !== 'running') {
         const key = `${task.kind}:${task.provider}:${task.phase}:${task.message}`;
@@ -68,6 +80,59 @@
       render();
       clearTimeout(timer);
       if (view && (view.checking || view.task?.phase === 'running')) timer = setTimeout(() => { void call('status'); }, 700);
+      // Waiting for an AI to connect, or watching that it stays connected.
+      else if (view && chosen === 'connected') timer = setTimeout(() => { void call('status'); }, connected ? 5000 : 1500);
+    }
+
+    async function copyInstructions() {
+      const next = await call('connect');
+      if (next?.instructions) {
+        instructions = next.instructions;
+        copied = Boolean(next.copied);
+        if (!copied) {
+          try { await navigator.clipboard.writeText(instructions); copied = true; } catch (_) { copied = false; }
+        }
+      }
+      renderedKey = '';
+      render();
+    }
+
+    function renderConnected(parts) {
+      const state = stateOf('connected');
+      const actions = node('div', 'ai-setup-actions');
+      if (state === 'ready') {
+        const name = view.connect?.name || NAMES.connected;
+        parts.push(message(`${name} is connected${view.connect?.listening ? ' and listening' : ' (answering)'}.`));
+        parts.push(node('p', 'ai-setup-hint', 'It keeps one conversation of its own for everything Phorminx sends it.'));
+        actions.append(
+          button('Copy instructions again', () => { void copyInstructions(); }),
+          button('Disconnect', () => { void call('disconnect'); }),
+          button('Turn off', () => { instructions = ''; void call('connect_off'); }),
+        );
+        parts.push(actions);
+        return;
+      }
+      if (!instructions) {
+        parts.push(message('Connect any AI that can run commands on this computer, such as Claude Code, Codex, Cursor or Gemini CLI.'));
+        parts.push(node('p', 'ai-setup-hint', 'Phorminx copies a short text; paste it into your AI and it connects by itself. Only programs on this computer can reach it.'));
+        actions.append(button('Copy instructions', () => { void copyInstructions(); }, true));
+        if (state === 'waiting') actions.append(button('Turn off', () => { void call('connect_off'); }));
+        parts.push(actions);
+        return;
+      }
+      parts.push(message(copied ? 'Copied. Paste it into your AI. Waiting for it to connect…' : 'Copy this text and paste it into your AI. Waiting for it to connect…'));
+      const text = node('textarea', 'ai-setup-instructions');
+      text.readOnly = true;
+      text.rows = 5;
+      text.value = instructions;
+      text.setAttribute('aria-label', 'Instructions to paste into your AI');
+      text.addEventListener('focus', () => text.select());
+      parts.push(text);
+      actions.append(
+        button('Copy again', () => { void copyInstructions(); }),
+        button('Turn off', () => { instructions = ''; void call('connect_off'); }),
+      );
+      parts.push(actions);
     }
 
     function message(text) { return node('p', 'ai-setup-text', text); }
@@ -119,6 +184,7 @@
     }
 
     function renderState(key, parts) {
+      if (key === 'connected') { renderConnected(parts); return; }
       const name = NAMES[key];
       const state = stateOf(key);
       const actions = node('div', 'ai-setup-actions');
@@ -154,9 +220,10 @@
       // A running sign-in or install is shown wherever it was started from.
       if (task && (task.phase === 'running' || task.provider === chosen || !chosen)) renderTask(task, parts);
       else if (chosen) renderState(chosen, parts);
-      const key = JSON.stringify([chosen, confirming, view]);
+      const key = JSON.stringify([chosen, confirming, view, instructions, copied]);
       if (key === renderedKey) return;
-      const focused = root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+      const focused = root.contains(document.activeElement) && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+      if (focused && chosen === 'connected' && stateOf('connected') !== 'ready') return; // Keep a selection.
       if (focused && task?.phase === 'running') return; // Do not wipe a code being typed.
       renderedKey = key;
       root.replaceChildren(...parts);
@@ -178,6 +245,7 @@
         chosen = key || '';
         if (confirming && confirming !== chosen) confirming = '';
         render();
+        if (chosen === 'connected') void call('status');
       },
       chosen: () => chosen,
       state: stateOf,
@@ -186,5 +254,10 @@
     };
   }
 
-  window.PhorminxAiSetup = {create, NAMES};
+  // The name a translation model is shown under.
+  function translationModelName(model) {
+    return model === CONNECTED_TRANSLATION ? 'Your AI' : model;
+  }
+
+  window.PhorminxAiSetup = {create, NAMES, CONNECTED_TRANSLATION, translationModelName};
 })();

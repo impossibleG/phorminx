@@ -385,7 +385,13 @@ impl Hub {
 
     // ------------------------------------------------------------ the server
 
-    fn serve(self: Arc<Self>, listener: TcpListener, port: u16, token: String, stop: Arc<AtomicBool>) {
+    fn serve(
+        self: Arc<Self>,
+        listener: TcpListener,
+        port: u16,
+        token: String,
+        stop: Arc<AtomicBool>,
+    ) {
         for stream in listener.incoming() {
             if stop.load(Ordering::SeqCst) {
                 break;
@@ -471,7 +477,11 @@ impl Hub {
                     200,
                     &format!(
                         "Phorminx is running. Connected: {}. Requests waiting: {}.",
-                        if view.connected { view.name } else { "nobody".into() },
+                        if view.connected {
+                            view.name
+                        } else {
+                            "nobody".into()
+                        },
                         view.pending
                     ),
                 )
@@ -764,7 +774,10 @@ pub(crate) fn check_request(request: &Request, port: u16) -> Result<(), u16> {
     if request.header("origin").is_some() {
         return Err(403);
     }
-    let host = request.header("host").unwrap_or_default().to_ascii_lowercase();
+    let host = request
+        .header("host")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let allowed = [
         format!("127.0.0.1:{port}"),
         format!("localhost:{port}"),
@@ -980,9 +993,7 @@ fn request_text(job: &Job, first: bool, more: usize, base: &str) -> String {
         out.push_str("\n\n");
     }
     out.push_str(job.ask.body.trim());
-    out.push_str(
-        "\n\n(After answering, run the listen command again to stay connected.)",
-    );
+    out.push_str("\n\n(After answering, run the listen command again to stay connected.)");
     out
 }
 

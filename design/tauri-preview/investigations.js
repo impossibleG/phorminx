@@ -1275,7 +1275,7 @@
 
   // ---------- AI link (a Claude or ChatGPT thread for this investigation) ----------
 
-  const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+  const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT', connected: 'Your AI'};
 
   async function loadAiLink(kind = 'status', provider = null) {
     if (state.id === null) return;
@@ -1303,7 +1303,7 @@
   async function setAiLink(value) {
     try {
       await loadAiLink('set', value);
-      status(value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${AI_LINK_NAMES[value]}.`);
+      status(value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${state.aiLink?.label || AI_LINK_NAMES[value]}.`);
     } catch (error) {
       $('inv-assistant-notice').textContent = String(error);
       renderAiLink();
@@ -1317,7 +1317,7 @@
     for (const option of select.options) {
       if (option.value === 'off') continue;
       const setupState = aiSetup ? aiSetup.state(option.value) : (available.has(option.value) ? 'ready' : 'not_installed');
-      const note = setupState === 'not_installed' ? 'not installed' : setupState === 'signed_out' || setupState === 'expired' ? 'sign in' : 'AI link';
+      const note = setupState === 'not_installed' ? 'not installed' : setupState === 'signed_out' || setupState === 'expired' ? 'sign in' : setupState === 'off' || setupState === 'waiting' ? 'connect' : option.value === 'connected' ? 'connected' : 'AI link';
       option.textContent = `${AI_LINK_NAMES[option.value]} (${note})`;
     }
     if (document.activeElement !== select) select.value = view.provider || pendingAiLink || 'off';

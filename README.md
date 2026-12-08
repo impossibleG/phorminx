@@ -145,7 +145,10 @@ and apply their own data policies. Review the destination before enabling them.
 The AI link (off by default, per meeting or investigation) sends meeting
 transcript text or investigation cards and questions to your own Claude or
 ChatGPT account through the Claude Code or Codex CLI, with a banner the whole
-time it is on ([ADR-023](docs/ADR-023-AI-LINK.md)).
+time it is on ([ADR-023](docs/ADR-023-AI-LINK.md)). Its **Your AI** choice
+instead sends that text, and optionally live translation phrases, to any AI
+you connect yourself through a local address on this computer
+([ADR-024](docs/ADR-024-CONNECT-ANY-AI.md)).
 
 Meeting translation uses a separately selected local Ollama model. Originals
 remain available even if translation is unavailable or cannot keep up. Fresh
@@ -213,6 +216,7 @@ covers the PowerShell starter bundle, model choices and meeting audio tips.
 - [Prompt library](docs/ADR-019-PROMPT-LIBRARY.md)
 - [Integrations and launcher groups](docs/ADR-021-INTEGRATIONS.md)
 - [AI link: Claude or ChatGPT per meeting and investigation](docs/ADR-023-AI-LINK.md)
+- [Connect any AI ("Your AI")](docs/ADR-024-CONNECT-ANY-AI.md)
 - [Recreating the README visuals](docs/features/CAPTURE.md)
 
 ## License

@@ -183,10 +183,12 @@ impl Worker {
                                     .to_owned()),
                             })
                             .collect(),
-                        Err(error) => vec![
-                            Err(format!("{error} The original transcript is retained."));
-                            batch.len()
-                        ],
+                        Err(error) => {
+                            vec![
+                                Err(format!("{error} The original transcript is retained."));
+                                batch.len()
+                            ]
+                        }
                     };
                     for (job, text) in batch.into_iter().zip(translated) {
                         let completed = Completed {
@@ -398,7 +400,10 @@ mod tests {
             let text = http("GET", &format!("{base}/listen?name=Claude"), "");
             assert!(text.contains("Live translation into Portuguese"), "{text}");
             assert!(text.contains("[1] Good morning."), "{text}");
-            let id: u64 = text.lines().next().unwrap()["PHORMINX REQUEST ".len()..].trim().parse().unwrap();
+            let id: u64 = text.lines().next().unwrap()["PHORMINX REQUEST ".len()..]
+                .trim()
+                .parse()
+                .unwrap();
             http("POST", &format!("{base}/reply/{id}"), "[1] Bom dia.");
         });
         let deadline = Instant::now() + Duration::from_secs(5);

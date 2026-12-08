@@ -107,3 +107,27 @@ Audio, recognition and storage stay on your computer, but while a link is on
 the text it sends goes to Anthropic or OpenAI under your account's terms.
 Translation is not sent; it stays local. Details:
 [ADR-023](ADR-023-AI-LINK.md).
+
+### Your AI: connect any AI you already use
+
+The third choice in the AI link picker, **Your AI**, works with any AI that
+can run commands on this computer: Claude Code in a project you already have
+open, the Codex app, Cursor, Gemini CLI and others. Phorminx does not start
+it; you connect it once and it keeps listening.
+
+1. Choose **Your AI** in the companion's AI link, in an investigation's chat,
+   or as **Translated by** in Meeting settings → Live translation.
+2. Select **Copy instructions** and paste the text into your AI. It reads
+   Phorminx's short guide and connects by itself. Phorminx shows "Waiting for
+   it to connect…", then "<name> is connected", and switches the link on.
+3. From then on it works like the Claude and ChatGPT links: transcript,
+   questions and the meeting-end summary go to it, and its answers appear
+   labelled with the name it chose. As the translator, it receives the
+   phrases in small numbered batches.
+
+It only listens on this computer, at an address with a secret in it, and
+only while Phorminx is open. **Disconnect** forgets the AI; **Turn off**
+closes the address. If your AI's session ends, paste the instructions again.
+Text you send to it goes wherever that AI runs. Plain chat apps such as
+claude.ai or ChatGPT on the web cannot connect, because they cannot reach
+your computer. Details: [ADR-024](ADR-024-CONNECT-ANY-AI.md).

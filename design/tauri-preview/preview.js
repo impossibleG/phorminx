@@ -8,6 +8,27 @@ let savedTranscriptKey = '';
 let messagesKey = '';
 let sessionsKey = '';
 
+// Live translation can also go to the AI connected as "Your AI" (ai-setup.js).
+const CONNECTED_TRANSLATION = '@connected-ai';
+function translationModelName(model) {
+  return model === CONNECTED_TRANSLATION ? 'Your AI' : model;
+}
+const translationAiSetup = window.PhorminxAiSetup && document.getElementById('translation-ai-setup')
+  ? window.PhorminxAiSetup.create(document.getElementById('translation-ai-setup'))
+  : null;
+function updateTranslationModels(meeting) {
+  const select = byId('translation-model');
+  const names = translationAiSetup ? [...meeting.availableModels, CONNECTED_TRANSLATION] : meeting.availableModels;
+  updateSelect(select, names, meeting.translationModel, 'Choose an installed model');
+  const connected = [...select.options].find((option) => option.value === CONNECTED_TRANSLATION);
+  if (connected) connected.textContent = 'Your AI (any AI you connect)';
+  showTranslationSetup();
+}
+function showTranslationSetup() {
+  translationAiSetup?.choose(document.getElementById('translation-model')?.value === CONNECTED_TRANSLATION ? 'connected' : '');
+}
+document.getElementById('translation-model')?.addEventListener('change', showTranslationSetup);
+
 function updateSelect(select, names, selected, defaultLabel) {
   const fragment = document.createDocumentFragment();
   const initial = document.createElement('option');
@@ -203,7 +224,7 @@ function render(meeting) {
   translation.textContent = meeting.translationActive ? `Translation on · ${meeting.translationLanguage}` : 'Translation off';
   translation.setAttribute('aria-pressed', String(meeting.translationActive));
   translation.title = meeting.translationLanguage && meeting.translationModel
-    ? `${meeting.translationLanguage} · ${meeting.translationModel}`
+    ? `${meeting.translationLanguage} · ${translationModelName(meeting.translationModel)}`
     : 'Choose a language and model in Meeting settings';
   byId('commentary').textContent = meeting.autoCommentaryEnabled ? 'Commentary on' : 'Commentary off';
   byId('commentary').setAttribute('aria-pressed', String(meeting.autoCommentaryEnabled));
@@ -274,7 +295,7 @@ function render(meeting) {
     settingsKey = nextSettingsKey;
     updateSelect(byId('output-device'), meeting.outputDevices, meeting.selectedOutputDevice, 'Windows default');
     updateSelect(byId('input-device'), meeting.inputDevices, meeting.selectedInputDevice, 'Windows default');
-    updateSelect(byId('translation-model'), meeting.availableModels, meeting.translationModel, 'Choose an installed model');
+    updateTranslationModels(meeting);
     setTranslationLanguage(meeting.translationLanguage || '');
   }
   byId('translation-notice').textContent = meeting.translationNotice;
