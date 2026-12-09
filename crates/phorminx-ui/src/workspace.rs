@@ -105,6 +105,9 @@ pub struct ChatLine {
     pub kind: String,
     pub context_text: String,
     pub context_samples: Option<(u64, u64)>,
+    /// Where in the transcript this line belongs (the committed sample when it
+    /// was added), so the companion can show it between transcript lines.
+    pub at_sample: Option<u64>,
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SavedMeeting {

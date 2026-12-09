@@ -563,6 +563,7 @@ pub struct ChatLineView {
     pub text: String,
     pub status: String,
     pub kind: String,
+    pub at_sample: Option<u64>,
 }
 
 impl From<&ChatLine> for ChatLineView {
@@ -572,6 +573,9 @@ impl From<&ChatLine> for ChatLineView {
             text: value.text.clone(),
             status: value.status.clone(),
             kind: value.kind.clone(),
+            at_sample: value
+                .at_sample
+                .or(value.context_samples.map(|(_, end)| end)),
         }
     }
 }

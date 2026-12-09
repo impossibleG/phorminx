@@ -1905,6 +1905,13 @@ fn control_loop(
     }
 }
 
+/// Shows the main window on Meetings (the companion's "Open in Phorminx").
+pub(crate) fn focus_meetings(app: &tauri::AppHandle) {
+    if let Some(host) = app.try_state::<HostState>() {
+        focus_route(app, &host, UiRoute::Meetings);
+    }
+}
+
 fn focus_route(app: &tauri::AppHandle, host: &HostState, route: UiRoute) {
     if let Ok(mut current) = host.route.lock() {
         *current = route;

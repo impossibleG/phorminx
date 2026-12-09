@@ -1786,6 +1786,7 @@ impl Host {
             text: String::new(),
             status: "waiting".into(),
             kind: "commentary".into(),
+            at_sample: Some(self.view.committed_samples),
             ..Default::default()
         });
         if self.view.messages.len() > VISIBLE_MESSAGES {
@@ -2209,6 +2210,7 @@ impl Host {
             context_text: context,
             context_samples: context_start.zip(cutoff),
             kind: String::new(),
+            at_sample: None,
         });
         let (mut messages, omitted) = build_context(&self.system_prompt(), &self.view.messages);
         if let Some(question) = self.view.messages.last() {
@@ -2603,6 +2605,7 @@ impl Host {
                     } else {
                         String::new()
                     },
+                    at_sample: None,
                 });
                 if self.view.messages.len() > VISIBLE_MESSAGES {
                     self.view.messages.remove(0);
@@ -3243,6 +3246,7 @@ impl Host {
             context_text: context,
             context_samples: context_start.zip(cutoff),
             kind: String::new(),
+            at_sample: None,
         });
         if self.view.messages.len() > VISIBLE_MESSAGES {
             self.view
@@ -3284,6 +3288,7 @@ impl Host {
                         text: text.clone(),
                         status: "complete".into(),
                         kind: "ai-link".into(),
+                        at_sample: Some(self.view.committed_samples),
                         ..Default::default()
                     });
                     if self.view.messages.len() > VISIBLE_MESSAGES {

@@ -358,8 +358,8 @@ pub fn open_companion(app: &tauri::AppHandle) -> Result<(), String> {
             WebviewUrl::App("tauri-preview/companion.html".into()),
         )
         .title("Phorminx · Live companion")
-        .inner_size(980.0, 720.0)
-        .min_inner_size(430.0, 500.0)
+        .inner_size(500.0, 780.0)
+        .min_inner_size(400.0, 500.0)
         .resizable(true)
         .build()
         .map_err(|_| "Companion could not be opened.")?;
@@ -376,6 +376,13 @@ pub(crate) async fn meeting_action(
 ) -> Result<(), String> {
     if kind == "companion" {
         return open_companion(&app);
+    }
+    if kind == "open-saved" {
+        // The companion's "Open in Phorminx": the main window on Meetings,
+        // which shows the saved meeting.
+        #[cfg(feature = "tauri-shell")]
+        crate::tauri_shell::focus_meetings(&app);
+        return Ok(());
     }
     if kind == "hide-companion" {
         let window = app
