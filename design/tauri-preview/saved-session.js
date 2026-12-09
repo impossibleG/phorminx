@@ -57,7 +57,7 @@
   }
 
   // Words of `after` that differ from `before`, as runs: [{text, changed, heard}].
-  function wordChanges(before, after) {
+  function wordChanges(before, after, trimEdges = false) {
     const a = before.split(/\s+/).filter(Boolean);
     const b = after.split(/\s+/).filter(Boolean);
     const norm = (word) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -74,17 +74,56 @@
       else if (last && changed && last.changed) { last.text += text ? ` ${text}` : ''; last.heard += heard ? ` ${heard}` : ''; }
       else runs.push({text, changed, heard});
     };
+    // `before` may hold a little more than this line (live text is matched by
+    // time), so live words before the first match and after the last match
+    // count only where they sit next to a changed word at the line's edge.
     let i = 0;
     let j = 0;
+    const steps = [];
     while (i < a.length || j < b.length) {
-      if (i < a.length && j < b.length && norm(a[i]) === norm(b[j])) { push(b[j], false, ''); i += 1; j += 1; }
-      else if (j < b.length && (i >= a.length || table[i][j + 1] >= table[i + 1][j])) { push(b[j], true, ''); j += 1; }
-      else { push('', true, a[i]); i += 1; }
+      if (i < a.length && j < b.length && norm(a[i]) === norm(b[j])) { steps.push(['same', a[i], b[j]]); i += 1; j += 1; }
+      else if (j < b.length && (i >= a.length || table[i][j + 1] >= table[i + 1][j])) { steps.push(['add', '', b[j]]); j += 1; }
+      else { steps.push(['drop', a[i], '']); i += 1; }
     }
+    const firstSame = steps.findIndex((step) => step[0] === 'same');
+    let lastSame = -1;
+    steps.forEach((step, index) => { if (step[0] === 'same') lastSame = index; });
+    // In an edge block, keep only as many live words as the block has new
+    // words, nearest the matched part: the rest belong to neighbouring lines.
+    const keep = new Set(steps.keys());
+    if (trimEdges && firstSame >= 0) {
+      const trim = (from, to, nearestLast) => {
+        const block = steps.slice(from, to).map((step, k) => [step, from + k]);
+        const adds = block.filter(([step]) => step[0] === 'add').length;
+        const drops = block.filter(([step]) => step[0] === 'drop').map(([, index]) => index);
+        const kept = nearestLast ? drops.slice(Math.max(0, drops.length - adds)) : drops.slice(0, adds);
+        for (const index of drops) if (!kept.includes(index)) keep.delete(index);
+      };
+      trim(0, firstSame, true);
+      trim(lastSame + 1, steps.length, false);
+    }
+    steps.forEach((step, index) => {
+      if (!keep.has(index)) return;
+      if (step[0] === 'same') { push(step[2], false, ''); return; }
+      if (step[0] === 'add') { push(step[2], true, ''); return; }
+      push('', true, step[1]);
+    });
     return runs.filter((run) => run.text || run.heard).map((run) => ({...run, text: run.text.trim(), heard: run.heard.trim()}));
   }
 
-  function finalRow(line) {
+  // The live words of one speaker around a final line, by time.
+  function liveAround(line, live) {
+    const slack = RATE * 2;
+    return (live || [])
+      .filter((segment) => segment.endSample + slack >= line.startSample && segment.startSample <= line.endSample + slack)
+      .flatMap((segment) => (typeof transcriptParts === 'function' ? transcriptParts(segment.text, segment.source) : [{source: segment.source, text: segment.text}]))
+      .filter((part) => !part.source || part.source === line.source)
+      .map((part) => part.text)
+      .join(' ');
+  }
+
+  // Dashed words changed from the live text; hover shows what was heard live.
+  function finalRow(line, live) {
     const row = document.createElement('div');
     row.className = 'saved-line';
     const at = document.createElement('time');
@@ -93,14 +132,15 @@
     who.className = `saved-who ${line.source}`;
     who.textContent = SPEAKERS[line.source] || '';
     const text = document.createElement('p');
-    if (line.heard) {
-      for (const run of wordChanges(line.heard, line.text)) {
+    const heardLive = liveAround(line, live);
+    if (heardLive) {
+      for (const run of wordChanges(heardLive, line.text, true)) {
         if (!run.changed) { text.append(document.createTextNode(`${run.text} `)); continue; }
         if (!run.text) continue;
         const fixed = document.createElement('span');
         fixed.className = 'fixed-word';
         fixed.textContent = run.text;
-        fixed.title = run.heard ? `Heard: ${run.heard}` : 'Added after the meeting';
+        fixed.title = run.heard ? `Heard live as: ${run.heard}` : 'Live text had nothing here';
         text.append(fixed, document.createTextNode(' '));
       }
     } else {
@@ -137,7 +177,7 @@
     byId('saved-final').hidden = tab !== 'final';
     byId('saved-transcript').hidden = tab !== 'live';
     byId('saved-assistant').hidden = tab !== 'assistant';
-    byId('saved-footnote').hidden = tab !== 'final' || !(lastMeeting?.savedFinal?.lines || []).some((line) => line.heard);
+    byId('saved-footnote').hidden = tab !== 'final' || !byId('saved-final').querySelector('.fixed-word');
   }
 
   function availableTabs(meeting) {
@@ -204,15 +244,15 @@
     if (!byId('saved-final')) return;
     const session = (meeting.sessions || []).find((item) => item.id === meeting.sessionId);
     byId('saved-when').textContent = meeting.savedSession && session && session.createdAtMs
-      ? `${day(session.createdAtMs)}, ${time(session.createdAtMs)}${session.seconds ? ` · ${duration(session.seconds)}` : ''}`
+      ? `${day(session.createdAtMs)}, ${time(session.createdAtMs)}${session.seconds ? ` to ${time(session.createdAtMs + session.seconds * 1000)}` : ''}`
       : '';
     renderNote(meeting);
     renderDownload(meeting);
     const final = meeting.savedFinal || {};
-    const nextFinalKey = JSON.stringify([meeting.sessionId, final.lines]);
+    const nextFinalKey = JSON.stringify([meeting.sessionId, final.lines, (meeting.transcript || []).length]);
     if (nextFinalKey !== finalKey) {
       finalKey = nextFinalKey;
-      const rows = (final.lines || []).map(finalRow);
+      const rows = (final.lines || []).map((line) => finalRow(line, meeting.transcript));
       byId('saved-final').replaceChildren(...(rows.length ? rows : [empty('Nothing was heard in the recording.')]));
     }
     const nextAssistantKey = JSON.stringify([meeting.sessionId, meeting.messages]);

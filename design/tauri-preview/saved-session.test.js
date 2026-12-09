@@ -24,3 +24,9 @@ assert.equal(day(new Date(2025, 11, 5).getTime(), now), 'Dec 5, 2025');
 assert.equal(duration(52 * 60), '52 min');
 assert.equal(duration(95 * 60), '1 h 35 min');
 console.log('saved-session tests passed');
+
+// Live text matched by time can hold words of the next line; they are not shown as heard.
+const edge = wordChanges('is that mostly the vendor contract or the hiring freeds so if we', 'Is that mostly the vendor contract or the hiring freeze?', true);
+assert.deepEqual(edge.filter((run) => run.changed), [{text: 'freeze?', changed: true, heard: 'freeds'}]);
+const added = wordChanges('we can sign by', 'we can sign by Thursday.', true);
+assert.deepEqual(added.filter((run) => run.changed), [{text: 'Thursday.', changed: true, heard: ''}]);

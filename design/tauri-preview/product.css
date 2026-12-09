@@ -338,3 +338,77 @@ main .saved-toast [hidden]{display:none}
 :root[data-theme="light"] main .saved-tabs button.active{color:#202326}
 :root[data-theme="light"] .saved-toast{background:#eef3ec}
 .saved-note p{margin:0}.saved-note p+p{margin-top:4px}.saved-note p[hidden]{display:none}
+
+/* Approved mockup, screen 1: one panel with the status and the latest lines,
+   a red dot next to Meetings in the sidebar while recording. */
+.nav-dot.recording{background:#d26a5c}
+.live-status{border-left:1px solid #30363b;border-radius:8px;padding:28px 32px;background:#151a1d}
+.live-kicker{display:flex;align-items:center;gap:10px;font-size:12px;color:#a8adb0;font-variant-numeric:tabular-nums}
+.live-rec{width:10px;height:10px;border-radius:5px;background:#d26a5c;flex:none}
+.live-status h2{font-size:26px;font-weight:400;margin:8px 0}
+.live-status p{font-size:13px}
+.live-status-actions{gap:12px}
+.live-status-actions button{padding:13px 22px;font-size:14px;border-radius:6px}
+.live-status-actions .primary{font-weight:600}
+.live-status:not([hidden])~.live-latest{margin-top:0;border-top:0;border-radius:0 0 8px 8px;background:#151a1d;padding:0 32px 24px}
+.live-status:not([hidden])~.live-latest::before{content:"";display:block;border-top:1px solid #30363b;margin-bottom:18px}
+.live-status:not([hidden]):has(~.live-latest:not([hidden])){border-bottom:0;border-radius:8px 8px 0 0;padding-bottom:22px}
+:root[data-theme="light"] .live-status:not([hidden])~.live-latest{background:#eae7e0}
+:root[data-theme="light"] .live-kicker{color:#555b60}
+
+/* Approved mockup, screen 4: search sits above the list, a running final
+   transcript shows a thin bar in its row. */
+.saved-list-col{display:flex;flex-direction:column;min-height:0;background:#111517}
+.saved-list-col .session-list{flex:1;min-height:0}
+.saved-search{padding:12px;flex:none}
+.saved-search input{width:100%;box-sizing:border-box;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:6px;padding:9px 10px;font-size:12px}
+.session-progress{display:block;width:100%;height:3px;margin-top:3px;background:#30363b;border-radius:2px}
+.session-progress i{display:block;height:3px;background:#c69767;border-radius:2px}
+:root[data-theme="light"] .saved-list-col,:root[data-theme="light"] .saved-search input{background:#f7f5f0;color:#22282c;border-color:#b9b7b0}
+@media(min-width:821px){.saved-grid{grid-template-columns:300px minmax(0,1fr)}}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Approved mockup, screens 5 to 7. */
+.range-ends{display:flex;justify-content:space-between;font-size:11px;color:#a8adb0;margin-top:4px}
+.settings-panel input[type=range]{accent-color:#c69767;padding:0;border:0;background:transparent}
+.stack-label{display:block;font-size:12px;margin:6px 0}
+.moved-note .moved-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.moved-note .moved-chips span{background:#1a2023;border:1px solid #394046;border-radius:14px;padding:5px 11px}
+.memory-row{display:flex;align-items:center;gap:20px}
+.memory-row>div:first-child{flex:1}
+.memory-row .setting-hint{margin:4px 0 0}
+:root[data-theme="light"] .moved-note .moved-chips span{background:#eae7e0;border-color:#b9b7b0}
+
+/* Approved mockup, screen 8: Models page as a table. */
+.models-find{display:flex;gap:10px;align-items:center}
+.models-find input{width:260px;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:6px;padding:10px 12px;font-size:13px}
+#models>.model-filters{margin-top:18px}
+.model-table{margin-top:16px;border:1px solid #30363b;border-radius:8px;overflow:hidden;flex:none}
+.model-table-head,.model-row{display:grid;grid-template-columns:minmax(0,2fr) 90px minmax(0,2fr) 110px;gap:16px;align-items:center;padding:12px 18px}
+.model-table-head{font-size:10px;letter-spacing:.12em;color:#858c90;border-bottom:1px solid #30363b}
+.model-table .model-registry-list{display:block;margin:0}
+.model-row{border:0;border-bottom:1px solid #30363b;border-radius:0;margin:0;background:transparent}
+.model-row:last-child{border-bottom:0}
+.model-row .model-entry-head{display:flex;flex-direction:column;gap:3px}
+.model-row .model-entry-head small{color:#a8adb0;font-size:11px}
+.model-row .model-size,.model-muted{font-size:12px;color:#a8adb0}
+.model-row .model-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.model-row>button{justify-self:start}
+.models-footer{margin-top:12px}
+:root[data-theme="light"] .models-find input{background:#f7f5f0;color:#22282c;border-color:#b9b7b0}
+/* Approved mockup, screen 4: the final-transcript line is a green box with a
+   dot, the version tabs are a segmented control, Download is the main button. */
+.saved-note{display:flex;flex-direction:column;gap:4px;max-width:560px;border:1px solid #33463a;border-radius:6px;background:#17201b;padding:10px 14px 10px 34px;font-size:12px;color:#e8e5dd;position:relative}
+.saved-note::before{content:"";position:absolute;left:14px;top:15px;width:8px;height:8px;border-radius:4px;background:#7d9d80}
+.saved-note p{margin:0}
+.saved-note.failed{border-color:#5a3533;background:#201717}
+.saved-note.failed::before{background:#d26a5c}
+.saved-tabs{gap:4px;border:0;background:#1a2023;border-radius:6px;padding:3px;width:fit-content}
+.saved-tabs button{border:0;border-radius:4px;padding:7px 14px;font-size:12px}
+.saved-tabs button.active{background:#2a3135;color:#e8e5dd}
+#saved-download{background:#c69767;color:#0e1113;border:0;border-radius:6px;padding:9px 16px;font-size:13px;font-weight:600}
+.saved-actions{display:flex;gap:8px}
+.saved-when{font-size:12px;color:#a8adb0}
+:root[data-theme="light"] .saved-note{background:#e4ece5;border-color:#b5c9b8;color:#22282c}
+:root[data-theme="light"] .saved-tabs{background:#e4e1da}
+:root[data-theme="light"] .saved-tabs button.active{background:#f7f5f0;color:#202326}

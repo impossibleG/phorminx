@@ -339,11 +339,11 @@ fn run(
         .replace_segments(plan.session_id, &lines)
         .map_err(|_| "The final transcript could not be saved.")?;
     // Shown under the saved session's title, after "Final transcript."
-    let mut detail = format!("Made from the full recording with {}", plan.model_label);
+    let mut detail = format!("Reprocessed from the full recording with {}", plan.model_label);
     match (&plan.cleanup_model, cleanup_note.is_empty()) {
         (Some(model), true) if fixed > 0 => detail.push_str(&format!(
-            ", then {model} fixed unclear words in {fixed} {}.",
-            if fixed == 1 { "line" } else { "lines" }
+            ", then {fixed} unclear {} fixed by {model}.",
+            if fixed == 1 { "word" } else { "words" }
         )),
         (Some(model), true) => {
             detail.push_str(&format!(". {model} found no unclear words to fix."));
@@ -546,12 +546,36 @@ fn fix_unclear_words(
                 && text != line.text
                 && small_edit(&line.text, &text)
             {
+                fixed += changed_words(&line.text, &text);
                 line.heard = Some(std::mem::replace(&mut line.text, text));
-                fixed += 1;
             }
         }
     }
     Ok(fixed)
+}
+
+/// How many words of `after` are not in `before` (a word-level diff), so the
+/// saved session can say "14 unclear words fixed".
+fn changed_words(before: &str, after: &str) -> usize {
+    let norm = |word: &str| -> String {
+        word.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let a: Vec<String> = before.split_whitespace().map(norm).collect();
+    let b: Vec<String> = after.split_whitespace().map(norm).collect();
+    let mut table = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            table[i][j] = if a[i] == b[j] {
+                table[i + 1][j + 1] + 1
+            } else {
+                table[i + 1][j].max(table[i][j + 1])
+            };
+        }
+    }
+    b.len() - table[0][0]
 }
 
 /// `N: text` lines of a reply, by zero-based index; missing lines are None.
@@ -612,6 +636,14 @@ pub(crate) fn small_edit(before: &str, after: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_changed_words_not_lines() {
+        assert_eq!(changed_words("the hiring freeds", "The hiring freeze."), 1);
+        assert_eq!(changed_words("we can sign by", "we can sign by Thursday"), 1);
+        assert_eq!(changed_words("the four cast was low", "the forecast was low"), 1);
+        assert_eq!(changed_words("same words", "Same words!"), 0);
+    }
 
     fn tone(seconds: f32) -> Vec<f32> {
         (0..(seconds * RATE as f32) as usize)

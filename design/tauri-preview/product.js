@@ -673,6 +673,7 @@ function renderApp(view, runtimeStatus, notice) {
   }
   if (!dictationDirty) {
     node('minimum-rms').value = view.settings.minimumRms;
+    node('minimum-rms-slider').value = String(rmsToSlider(view.settings.minimumRms));
     node('formatting-strength').value = view.settings.formattingStrength;
     node('formatting-passes').value = String(view.settings.formattingPasses || 2);
   }
@@ -1130,7 +1131,7 @@ if (hostInvoke) setInterval(() => { if (currentRoute === 'settings' && !node('se
 if (hostInvoke) setInterval(() => { void refreshLibrary(); }, 450);
 
 // Model fields pick from the shared registry, offering only the right kind.
-const MODEL_FILTERS = [['all', 'All'], ['installed', 'Installed'], ['language', 'Language'], ['embedding', 'Search'], ['vision', 'Vision'], ['speech', 'Speech'], ['ocr', 'Screenshot text']];
+const MODEL_FILTERS = [['all', 'All'], ['installed', 'Installed'], ['speech', 'Speech'], ['language', 'Language'], ['ocr', 'Screenshots']];
 const MODEL_TAG_LABELS = {language: 'Language', embedding: 'Search', vision: 'Vision', tools: 'Tools', speech: 'Speech', ocr: 'Screenshot text'};
 const MODEL_FAMILIES = {ollama: 'Ollama', whisper: 'Whisper', vosk: 'Vosk', ocr: 'PaddleOCR'};
 let modelFilter = 'all';
@@ -1144,18 +1145,22 @@ function renderRegistry(entries) {
     const haystack = [entry.name, MODEL_FAMILIES[entry.family], entry.note, ...entry.tags.map((tag) => MODEL_TAG_LABELS[tag] || tag), ...entry.usedBy].join(' ').toLowerCase();
     return !query || haystack.includes(query);
   });
+  // One table row per model, as in the approved mockup: Model, Size, Used by, then
+  // Installed or the Install / Remove button.
   const rows = shown.map((entry) => {
-    const row = makeElement('div', `model-entry${entry.installed ? ' installed' : ''}`);
+    const row = makeElement('div', `model-entry model-row${entry.installed ? ' installed' : ''}`);
     row.setAttribute('role', 'listitem');
     const head = makeElement('div', 'model-entry-head');
-    const size = entry.sizeBytes ? ` · ${entry.sizeBytes >= 1073741824 ? `${(entry.sizeBytes / 1073741824).toFixed(1)} GB` : `${Math.round(entry.sizeBytes / 1048576)} MB`}` : '';
-    const title = entry.family === 'whisper' && SPEECH_LABELS[entry.id] ? SPEECH_LABELS[entry.id] : entry.family === 'vosk' ? INSTANT_LABEL : entry.name;
-    head.append(makeElement('strong', '', title), makeElement('small', '', `${MODEL_FAMILIES[entry.family] || entry.family}${size} · ${entry.installed ? 'Installed' : 'Not installed'}${entry.installed && !entry.usedBy.length && entry.family !== 'ocr' ? ' · not used' : ''}`));
-    const tags = makeElement('div', 'model-tags');
-    for (const tag of entry.tags) tags.append(makeElement('span', 'model-tag', MODEL_TAG_LABELS[tag] || tag));
-    for (const feature of entry.usedBy) tags.append(makeElement('span', 'model-tag used', `Used by ${feature}`));
-    row.append(head, tags);
-    if (entry.note) row.append(makeElement('p', 'setting-hint', entry.note));
+    const size = entry.sizeBytes ? (entry.sizeBytes >= 1073741824 ? `${(entry.sizeBytes / 1073741824).toFixed(1)} GB` : `${Math.round(entry.sizeBytes / 1048576)} MB`) : '';
+    const fullTitle = entry.family === 'whisper' && SPEECH_LABELS[entry.id] ? SPEECH_LABELS[entry.id] : entry.family === 'vosk' ? 'Instant · Vosk · fastest' : entry.family === 'ocr' ? 'Screenshot text recognition' : entry.name;
+    const [title, ...titleNotes] = entry.family === 'vosk' ? ['Instant · Vosk', 'fastest'] : fullTitle.split(' · ');
+    const kind = MODEL_TAG_LABELS[entry.tags[0]] || '';
+    const description = [kind === 'Screenshot text' ? '' : kind, ...titleNotes, entry.note].filter(Boolean).join(' · ');
+    head.append(makeElement('strong', '', title), makeElement('small', '', description));
+    const used = makeElement('div', 'model-tags');
+    if (entry.usedBy.length) for (const feature of entry.usedBy) used.append(makeElement('span', 'model-tag used', feature));
+    else used.append(makeElement('span', 'model-muted', entry.installed ? 'Not used' : 'Not installed'));
+    row.append(head, makeElement('span', 'model-size', size), used);
     // This page installs and removes; it never changes what a feature uses.
     const install = !entry.installed && (entry.family === 'ollama' || entry.family === 'vosk' || (entry.family === 'whisper' && DICTATION_WHISPER.includes(entry.id)));
     if (install) {
@@ -1168,6 +1173,8 @@ function renderRegistry(entries) {
       button.type = 'button';
       button.addEventListener('click', () => void removeRegistryModel(entry));
       row.append(button);
+    } else {
+      row.append(makeElement('span', 'model-muted', entry.installed ? 'Installed' : ''));
     }
     return row;
   });
@@ -1333,4 +1340,21 @@ node('feedback-check').addEventListener('click', async () => {
     await refreshFeedbackHistory();
     node('feedback-status').textContent = solved ? `${solved} newly solved.` : 'Up to date.';
   } catch (error) { node('feedback-status').textContent = String(error); }
+});
+
+// Settings › Dictation: "Ignore sounds quieter than" is a slider from quiet
+// room to noisy room (approved mockup) instead of a raw level. The slider is
+// logarithmic between 0.0005 and 0.05; the level itself is still what is saved.
+const RMS_LOW = 0.0005;
+const RMS_HIGH = 0.05;
+function rmsToSlider(value) {
+  const level = Math.min(RMS_HIGH, Math.max(RMS_LOW, Number(value) || RMS_LOW));
+  return Math.round((Math.log(level / RMS_LOW) / Math.log(RMS_HIGH / RMS_LOW)) * 100);
+}
+function sliderToRms(position) {
+  return Number((RMS_LOW * (RMS_HIGH / RMS_LOW) ** (Number(position) / 100)).toPrecision(2));
+}
+node('minimum-rms-slider').addEventListener('input', () => {
+  node('minimum-rms').value = String(sliderToRms(node('minimum-rms-slider').value));
+  node('minimum-rms').dispatchEvent(new Event('input', {bubbles: true}));
 });

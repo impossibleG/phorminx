@@ -141,8 +141,10 @@ function renderLiveStatus(meeting) {
   byId('live-latest').hidden = !live || (!running && !meeting.transcript.length);
   byId('live-cards').hidden = !running && !(meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId && !meeting.savedSession);
   const sources = [!meeting.microphoneMuted && 'mic', !meeting.computerAudioMuted && 'computer'].filter(Boolean);
-  const state = meeting.capture === 'listening' ? 'RECORDING' : meeting.capture === 'starting' ? 'STARTING' : 'ENDING';
-  byId('live-kicker').textContent = `${state} · ${longClock(meeting.capturedSamples)} · ${sources.length ? sources.join(' and ').toUpperCase() : 'BOTH MUTED'}`;
+  const state = meeting.capture === 'listening' ? 'Recording' : meeting.capture === 'starting' ? 'Starting' : 'Ending';
+  const heard = sources.length === 2 ? 'Mic and computer' : sources[0] === 'mic' ? 'Mic' : sources[0] === 'computer' ? 'Computer' : 'Both muted';
+  byId('live-kicker').textContent = `${state} · ${longClock(meeting.capturedSamples)} · ${heard}`;
+  byId('meetings-badge').hidden = !running;
   byId('live-title').textContent = meeting.title || 'Untitled session';
   const items = meeting.importantItems || [];
   byId('live-items-summary').textContent = items.length ? `${items.filter((item) => item.done).length} of ${items.length} covered` : 'No items';
@@ -193,6 +195,7 @@ function renderCaptureControls(meeting) {
   start.disabled = capture !== 'idle';
   start.hidden = capture === 'listening' || capture === 'stopping';
   start.textContent = capture === 'starting' ? 'Starting…' : 'Start meeting';
+  byId('meeting-state').hidden = capture === 'listening';
   start.classList.toggle('busy', capture === 'starting');
   stop.disabled = capture === 'idle' || capture === 'stopping';
   stop.textContent = capture === 'stopping' ? 'Ending…' : 'End meeting';
@@ -284,6 +287,15 @@ function render(meeting) {
         status.className = `session-status ${session.finalState || 'live'}`;
         status.textContent = saved.sessionStatus(session, meeting.finalTranscript);
         button.append(when, title, status);
+        const running = meeting.finalTranscript && meeting.finalTranscript.sessionId === session.id && meeting.finalTranscript.state === 'running';
+        if (running) {
+          const bar = document.createElement('span');
+          bar.className = 'session-progress';
+          const fill = document.createElement('i');
+          fill.style.width = `${meeting.finalTranscript.percent || 0}%`;
+          bar.append(fill);
+          button.append(bar);
+        }
       } else {
         button.textContent = session.title || 'Untitled session';
         const source = document.createElement('small');
@@ -376,6 +388,12 @@ byId('live-item-form').addEventListener('submit', async (event) => {
   if (text && await action('pin-item', text)) input.value = '';
 });
 byId('search').addEventListener('submit', (event) => { event.preventDefault(); void action('search', byId('query').value.trim()); });
+// No Search button, as in the approved mockup: the list follows what you type.
+let searchTimer = null;
+byId('query').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { void action('search', byId('query').value.trim()); }, 250);
+});
 // Settings › Meetings saves these (product.js calls them from its Save).
 let lastMeeting = null;
 async function saveMeetingDevices({onlyIfChanged = false} = {}) {

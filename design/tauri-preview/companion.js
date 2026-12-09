@@ -21,7 +21,7 @@ let showAllLanguages = false;
 let toastTimer = null;
 let lastToast = '';
 const dismissed = new Set();
-const CAPTURE_LABELS = {idle: 'ENDED', starting: 'STARTING…', listening: 'REC', stopping: 'FINISHING…'};
+const CAPTURE_LABELS = {idle: 'FINISHED', starting: 'STARTING…', listening: 'REC', stopping: 'FINISHING…'};
 const INTERVALS = [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']];
 const COMMON_LANGUAGES = ['English', 'Portuguese (Brazil)', 'Spanish'];
 const LANGUAGES = ['Arabic', 'Bengali', 'Chinese (Simplified)', 'Chinese (Traditional)', 'Czech', 'Danish', 'Dutch', 'English', 'Finnish', 'French', 'German', 'Greek', 'Hebrew', 'Hindi', 'Hungarian', 'Indonesian', 'Italian', 'Japanese', 'Korean', 'Norwegian', 'Persian', 'Polish', 'Portuguese (Brazil)', 'Portuguese (Portugal)', 'Romanian', 'Russian', 'Spanish', 'Swedish', 'Tagalog', 'Thai', 'Turkish', 'Ukrainian', 'Urdu', 'Vietnamese'];
@@ -400,7 +400,11 @@ function renderHeader(meeting) {
   const seconds = Math.floor(meeting.capturedSamples / 16000);
   const hours = Math.floor(seconds / 3600);
   const clock = `${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-  byId('elapsed').textContent = hours ? `${hours}:${clock}` : clock;
+  // As in the approved mockup: "REC · 00:42:17" while recording, "FINISHED · 52:04" after.
+  const shownClock = meeting.capture === 'idle'
+    ? (hours ? `${hours}:${clock}` : clock)
+    : `${String(hours).padStart(2, '0')}:${clock}`;
+  byId('elapsed').textContent = `· ${shownClock}`;
   frame.classList.toggle('finished', meeting.capture === 'idle');
   const finish = byId('finish');
   finish.textContent = meeting.capture === 'idle' ? 'Finished' : finishing ? 'Finishing…' : 'Finish';
@@ -415,6 +419,22 @@ function renderHeader(meeting) {
   }
 }
 
+// Time left for the final transcript, from how fast the percentage has moved
+// since this window first saw it running.
+let etaStart = null;
+function minutesLeft(sessionId, percent) {
+  const now = Date.now();
+  if (!etaStart || etaStart.sessionId !== sessionId || percent < etaStart.percent) {
+    etaStart = {sessionId, percent, at: now};
+    return '';
+  }
+  const done = percent - etaStart.percent;
+  const elapsed = now - etaStart.at;
+  if (done < 1 || elapsed < 5000) return '';
+  const minutes = Math.ceil(((100 - percent) * elapsed / done) / 60000);
+  return minutes <= 1 ? 'about 1 minute left' : `about ${minutes} minutes left`;
+}
+
 function renderEndCard(meeting) {
   // Only a meeting that recorded in this window ends with the saved card.
   const show = sawRecording && meeting.capture === 'idle' && meeting.sessionId && meeting.historyEnabled;
@@ -422,16 +442,23 @@ function renderEndCard(meeting) {
   if (!show) return;
   const final = meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId ? meeting.finalTranscript : {};
   const progress = byId('end-progress');
+  const percentLine = byId('end-percent');
   if (final.state === 'running') {
-    byId('end-detail').textContent = `Making the final transcript from the full recording. ${final.percent || 0}%. You can close this window.`;
+    const percent = final.percent || 0;
+    byId('end-detail').textContent = 'Making the final transcript from the full recording.';
     progress.hidden = false;
-    progress.querySelector('i').style.width = `${final.percent || 0}%`;
+    progress.querySelector('i').style.width = `${percent}%`;
+    const left = minutesLeft(meeting.sessionId, percent);
+    percentLine.textContent = `${percent}%${left ? ` · ${left}` : ''}. You can close this window.`;
+    percentLine.hidden = false;
   } else if (final.state === 'done') {
     byId('end-detail').textContent = 'The final transcript is ready in Phorminx under Meetings › Saved sessions.';
     progress.hidden = true;
+    percentLine.hidden = true;
   } else {
     byId('end-detail').textContent = 'Find it in Phorminx under Meetings › Saved sessions.';
     progress.hidden = true;
+    percentLine.hidden = true;
   }
 }
 
