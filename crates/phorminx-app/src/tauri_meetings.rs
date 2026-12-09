@@ -157,6 +157,8 @@ pub fn install_meeting_commands(
             meeting_layout,
             meeting_save_translation,
             meeting_save_devices,
+            meeting_export,
+            meeting_show_file,
             meeting_theme,
             ai_link_setup
         ])
@@ -171,7 +173,12 @@ pub(crate) fn ai_link_setup(
     provider: Option<String>,
     text: Option<String>,
 ) -> Result<crate::ai_setup::SetupView, String> {
-    crate::ai_setup::handle(crate::ai_setup::global(), &action, provider.as_deref(), text.as_deref())
+    crate::ai_setup::handle(
+        crate::ai_setup::global(),
+        &action,
+        provider.as_deref(),
+        text.as_deref(),
+    )
 }
 
 #[tauri::command(async)]
@@ -425,6 +432,19 @@ fn meeting_event(
             }
             WorkspaceEvent::Select(id)
         }
+        "make-final" | "delete-recording" => {
+            let id = value
+                .unwrap_or_default()
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .ok_or("Choose a saved session from the list.")?;
+            if kind == "make-final" {
+                WorkspaceEvent::MakeFinalTranscript(id)
+            } else {
+                WorkspaceEvent::DeleteRecording(id)
+            }
+        }
         "search" => {
             let query = value.unwrap_or_default().trim();
             if query.len() > 300 {
@@ -605,6 +625,36 @@ pub(crate) fn meeting_save_devices(
         output_device,
         microphone_device,
     })
+}
+
+/// Saves a saved meeting to Downloads as `markdown`, `text` or `audio` and
+/// returns the file's path. `offset_minutes` is the local offset from UTC.
+#[tauri::command(async)]
+pub(crate) fn meeting_export(
+    session_id: i64,
+    format: String,
+    offset_minutes: i32,
+    state: State<'_, MeetingTauriState>,
+) -> Result<String, String> {
+    let format = crate::meeting_export::ExportFormat::parse(&format)
+        .ok_or("Choose Markdown, text or audio.")?;
+    if session_id <= 0 {
+        return Err("Choose a saved session from the list.".into());
+    }
+    let directory = state
+        .store
+        .path()
+        .parent()
+        .ok_or("Settings directory unavailable.")?
+        .to_path_buf();
+    crate::meeting_export::export_session(&directory, session_id, format, offset_minutes)
+        .map(|path| path.display().to_string())
+}
+
+/// Shows a file Download saved, selected in File Explorer.
+#[tauri::command(async)]
+pub(crate) fn meeting_show_file(path: String) -> Result<(), String> {
+    crate::meeting_export::show_in_folder(std::path::Path::new(&path))
 }
 
 #[cfg(test)]

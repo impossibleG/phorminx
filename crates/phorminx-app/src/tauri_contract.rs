@@ -479,6 +479,42 @@ pub struct MeetingView {
     pub assistant_busy: bool,
     pub active_answer_model: String,
     pub notice: String,
+    /// The final transcript being made after a meeting, or the last one made.
+    pub final_transcript: Option<FinalProgressView>,
+    /// The opened saved session's final transcript and kept audio.
+    pub saved_final: SavedFinalView,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinalProgressView {
+    pub session_id: i64,
+    /// `running`, `done` or `failed`.
+    pub state: String,
+    pub percent: u8,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFinalView {
+    /// `""` (none), `pending`, `running`, `done`, `failed` or `off`.
+    pub state: String,
+    pub detail: String,
+    pub lines: Vec<FinalLineView>,
+    pub recording_kept: bool,
+    pub recording_until_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinalLineView {
+    pub start_sample: u64,
+    pub end_sample: u64,
+    /// `microphone`, `computer`, or `conversation` for a single source.
+    pub source: &'static str,
+    pub text: String,
+    pub heard: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, serde::Deserialize)]
@@ -533,6 +569,10 @@ pub struct SessionItemView {
     pub id: i64,
     pub title: String,
     pub source: String,
+    pub created_at_ms: i64,
+    pub seconds: u64,
+    /// `""`, `pending`, `running`, `done`, `failed` or `off`.
+    pub final_state: String,
 }
 
 impl From<&SavedMeeting> for SessionItemView {
@@ -541,6 +581,9 @@ impl From<&SavedMeeting> for SessionItemView {
             id: value.id,
             title: value.title.clone(),
             source: value.source.clone(),
+            created_at_ms: value.created_at_ms,
+            seconds: value.seconds,
+            final_state: value.final_state.clone(),
         }
     }
 }
@@ -690,6 +733,36 @@ impl From<&WorkspaceSnapshot> for MeetingView {
             assistant_busy: value.ai_busy,
             active_answer_model: value.active_answer_model.clone(),
             notice: value.notice.clone(),
+            final_transcript: value
+                .final_progress
+                .as_ref()
+                .map(|progress| FinalProgressView {
+                    session_id: progress.session_id,
+                    state: progress.state.clone(),
+                    percent: progress.percent,
+                    detail: progress.detail.clone(),
+                }),
+            saved_final: SavedFinalView {
+                state: value.final_state.clone(),
+                detail: value.final_detail.clone(),
+                lines: value
+                    .final_lines
+                    .iter()
+                    .map(|line| FinalLineView {
+                        start_sample: line.start_sample,
+                        end_sample: line.end_sample,
+                        source: match line.source.as_str() {
+                            "mic" => "microphone",
+                            "system" => "computer",
+                            _ => "conversation",
+                        },
+                        text: line.text.clone(),
+                        heard: line.heard.clone(),
+                    })
+                    .collect(),
+                recording_kept: value.recording_kept,
+                recording_until_ms: value.recording_until_ms,
+            },
         }
     }
 }

@@ -288,3 +288,53 @@ main button.link-button:hover{color:#e0b88d}
 :root[data-theme="light"] .live-latest{background:#f7f5f0;border-color:#b9b7b0}
 :root[data-theme="light"] .live-card strong{color:#202326}
 :root[data-theme="light"] .live-status p,:root[data-theme="light"] .live-idle,:root[data-theme="light"] .live-card{color:#555b60}
+/* Meetings › Saved sessions: list with date and transcript state; detail
+   with Download, the final transcript note and Final / As heard live tabs. */
+.session-list button{display:flex;flex-direction:column;gap:3px}
+.session-list button strong{font-weight:500;font-size:12.5px}
+.session-list button .session-when{margin:0;color:#858c90;font-size:10px}
+.session-list button .session-status{margin:0;font-size:10px;color:#858c90}
+.session-list button .session-status.done{color:#8fb593}
+.session-list button .session-status.pending,.session-list button .session-status.running{color:#c69767}
+.session-list button .session-status.failed{color:#e5484d}
+.saved-detail{position:relative}
+.saved-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 17px 12px;border-bottom:1px solid #30363b}
+.saved-head h2{padding:0;border:0;font-size:14px}
+.saved-heading{min-width:0}
+.saved-when{display:block;margin-top:4px;color:#858c90;font-size:11px}
+.saved-actions{position:relative;flex:none}
+.saved-actions[hidden],.saved-menu[hidden],.saved-note[hidden],.saved-tabs[hidden],.saved-footnote[hidden],.saved-toast[hidden]{display:none}
+.saved-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:270px;display:flex;flex-direction:column;padding:6px;background:#1d2225;border:1px solid #394046;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+main .saved-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:transparent;border-radius:5px;padding:9px 10px;text-align:left}
+main .saved-menu button:hover:not(:disabled){background:#262c30}
+main .saved-menu button:disabled{opacity:.45;cursor:default}
+.saved-menu strong{font-weight:550;font-size:12px}
+.saved-menu small{color:#858c90;font-size:10.5px}
+.saved-note{margin:12px 17px 0;padding:10px 12px;border:1px solid #30363b;border-left:3px solid #8fb593;border-radius:5px;background:#151a1c;color:#a8adb0;font-size:11.5px;line-height:1.5}
+.saved-note.failed{border-left-color:#e5484d}
+.saved-note .live-progress{margin-top:8px}
+.saved-tabs{display:flex;gap:20px;margin:10px 17px 0;border-bottom:1px solid #30363b}
+main .saved-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:#a8adb0;padding:8px 0;font-size:11px}
+main .saved-tabs button.active{border-bottom-color:#c69767;color:#e8e5dd}
+main .saved-tabs button[hidden]{display:none}
+.saved-lines{padding-top:6px}
+.saved-line{display:grid;grid-template-columns:62px 52px minmax(0,1fr);gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid #23292d;font-size:12.5px;line-height:1.55}
+.saved-line time{color:#858c90;font:10px ui-monospace,Consolas,monospace}
+.saved-who{font-size:11px;color:#858c90}.saved-who.microphone{color:#8fb593}.saved-who.computer{color:#c69767}
+.saved-line p{margin:0}
+.fixed-word{text-decoration:underline dashed #c69767;text-underline-offset:3px;cursor:help}
+.saved-empty{color:#858c90;font-size:12px}
+.saved-footnote{margin:0;padding:8px 17px 12px;color:#858c90;font-size:10.5px;border-top:1px solid #30363b}
+.saved-toast{position:absolute;left:17px;right:17px;bottom:14px;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #7d9d80;border-radius:6px;background:#1a2220;font-size:11.5px;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.saved-toast.failed{border-color:#e5484d;background:#241a1b}
+.saved-toast span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main .saved-toast #saved-export-close{border:0;background:transparent;color:#a8adb0;font-size:15px;padding:0 4px}
+main .saved-toast [hidden]{display:none}
+:root[data-theme="light"] .saved-menu{background:#f7f5f0;border-color:#b9b7b0}
+:root[data-theme="light"] main .saved-menu button:hover:not(:disabled){background:#eae7e0}
+:root[data-theme="light"] .saved-note{background:#eae7e0;border-color:#b9b7b0;color:#555b60}
+:root[data-theme="light"] .saved-head,:root[data-theme="light"] .saved-tabs,:root[data-theme="light"] .saved-footnote{border-color:#b9b7b0}
+:root[data-theme="light"] .saved-line{border-color:#d8d5ce}
+:root[data-theme="light"] main .saved-tabs button.active{color:#202326}
+:root[data-theme="light"] .saved-toast{background:#eef3ec}
+.saved-note p{margin:0}.saved-note p+p{margin-top:4px}.saved-note p[hidden]{display:none}

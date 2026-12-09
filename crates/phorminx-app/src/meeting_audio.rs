@@ -16,6 +16,7 @@ use phorminx_session::{AudioSpan, SampleRange};
 use phorminx_vosk::{FinalizedSegment as VoskFinalizedSegment, VoskModel, VoskSession};
 use phorminx_whisper::{WhisperBackendPreference, WhisperRecognizer};
 
+use crate::meeting_recording::{RecordTo, RecordingWriter};
 use crate::settings::{AccurateBackendPreference, RecognitionMode, RecognitionSettings};
 
 const RATE: u64 = 16_000;
@@ -62,9 +63,11 @@ impl MeetingAudioService {
             microphone_device,
             scratch,
             DEFAULT_LOCK_IN_SECS,
+            None,
         )
     }
 
+    /// `record` keeps the committed audio, encrypted, for the final transcript.
     pub fn start_with_devices(
         settings: RecognitionSettings,
         source: MeetingAudioSource,
@@ -72,6 +75,7 @@ impl MeetingAudioService {
         microphone_device: Option<String>,
         scratch: PathBuf,
         lock_in_secs: u32,
+        record: Option<RecordTo>,
     ) -> Result<Self, String> {
         if source == MeetingAudioSource::Both {
             Ok(Self::Dual(Box::new(Mutex::new(
@@ -81,6 +85,7 @@ impl MeetingAudioService {
                     microphone_device,
                     scratch,
                     lock_in_secs,
+                    record,
                 )?,
             ))))
         } else {
@@ -89,7 +94,15 @@ impl MeetingAudioService {
             } else {
                 output_device
             };
-            SingleAudioService::start(settings, source, device, scratch, lock_in_secs)
+            let record = record.map(|to| {
+                let name = if source == MeetingAudioSource::Microphone {
+                    "microphone"
+                } else {
+                    "computer"
+                };
+                (to.file(name), to.epoch)
+            });
+            SingleAudioService::start(settings, source, device, scratch, lock_in_secs, record)
                 .map(Self::Single)
         }
     }
@@ -307,6 +320,7 @@ impl SingleAudioService {
         device: Option<String>,
         scratch_directory: PathBuf,
         lock_in_secs: u32,
+        record: Option<(PathBuf, std::time::Instant)>,
     ) -> Result<Self, String> {
         let control = Arc::new(Mutex::new(Control::default()));
         let worker_control = Arc::clone(&control);
@@ -315,7 +329,7 @@ impl SingleAudioService {
             .name("phorminx-meeting-audio".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    run(settings, source, device, scratch_directory, lock_in_secs, &worker_control, &sender)
+                    run(settings, source, device, scratch_directory, lock_in_secs, record, &worker_control, &sender)
                 })).unwrap_or_else(|_| Err("The meeting recognition worker failed unexpectedly. Captured text is retained.".into()));
                 if let Ok(mut state) = worker_control.lock() {
                     if let Some(observer) = &state.observer {
@@ -781,9 +795,47 @@ fn publish(
         .map_err(|_| "The meeting view was closed.".into())
 }
 
+/// Keeps the audio a commit owns before it is released, muted spans silent.
+/// A recording that fails stops quietly with one warning; the meeting goes on.
+struct Recorder {
+    writer: Option<RecordingWriter>,
+}
+
+impl Recorder {
+    fn keep(
+        &mut self,
+        sender: &mpsc::Sender<MeetingAudioEvent>,
+        capture: &mut Capture,
+        mute: &MuteTimeline,
+        start: u64,
+        end: u64,
+    ) {
+        let Some(writer) = self.writer.as_mut() else {
+            return;
+        };
+        let result = capture
+            .snapshot(start, end)
+            .and_then(|span| mute.mask(span))
+            .and_then(|span| writer.append(start, span.samples()));
+        if let Err(message) = result {
+            self.writer = None;
+            let _ = publish(
+                sender,
+                MeetingAudioEvent::Warning {
+                    message: format!(
+                        "The recording for the final transcript stopped: {message} The live transcript continues."
+                    ),
+                },
+            );
+        }
+    }
+}
+
 fn commit(
     sender: &mpsc::Sender<MeetingAudioEvent>,
-    capture: &Capture,
+    capture: &mut Capture,
+    recorder: &mut Recorder,
+    mute: &MuteTimeline,
     committed: &mut u64,
     end: u64,
     text: String,
@@ -795,6 +847,7 @@ fn commit(
             Err("Recognition produced text outside its audio ownership range.".into())
         };
     }
+    recorder.keep(sender, capture, mute, *committed, end);
     publish(
         sender,
         MeetingAudioEvent::Segment {
@@ -814,6 +867,7 @@ fn run(
     device: Option<String>,
     scratch: PathBuf,
     lock_in_secs: u32,
+    record: Option<(PathBuf, std::time::Instant)>,
     control: &Arc<Mutex<Control>>,
     sender: &mpsc::Sender<MeetingAudioEvent>,
 ) -> Result<(), String> {
@@ -850,6 +904,22 @@ fn run(
         }
     }
     let mut capture = Some(Capture::Active(recording));
+    let mut recorder = Recorder { writer: None };
+    if let Some((path, epoch)) = record {
+        let offset =
+            (started_at.saturating_duration_since(epoch).as_secs_f64() * RATE as f64) as u64;
+        match RecordingWriter::create(&path, offset) {
+            Ok(writer) => recorder.writer = Some(writer),
+            Err(message) => publish(
+                sender,
+                MeetingAudioEvent::Warning {
+                    message: format!(
+                        "The recording for the final transcript could not start: {message} The live transcript continues."
+                    ),
+                },
+            )?,
+        }
+    }
     publish(sender, MeetingAudioEvent::Ready)?;
     let mut committed = 0;
     let mut previous_available = 0;
@@ -934,7 +1004,15 @@ fn run(
         if let (Some((_, _, force)), Some(span)) = (plan, span)
             && let Some((end, text)) = decoder.transcribe(&mute.mask(span)?, force, committed)?
         {
-            commit(sender, current, &mut committed, end, text)?;
+            commit(
+                sender,
+                current,
+                &mut recorder,
+                &mute,
+                &mut committed,
+                end,
+                text,
+            )?;
         }
         if let Ok(mut state) = control.lock() {
             state.mute.prune(committed);
@@ -944,7 +1022,15 @@ fn run(
                 && committed < boundary
                 && let Some(text) = decoder.flush_instant(boundary)?
             {
-                commit(sender, current, &mut committed, boundary, text)?;
+                commit(
+                    sender,
+                    current,
+                    &mut recorder,
+                    &mute,
+                    &mut committed,
+                    boundary,
+                    text,
+                )?;
             }
             if committed == boundary {
                 let mut state = control
@@ -1335,6 +1421,7 @@ mod tests {
             None,
             scratch.clone(),
             DEFAULT_LOCK_IN_SECS,
+            None,
         )
         .unwrap();
         let event = service.events.recv_timeout(Duration::from_secs(5)).unwrap();

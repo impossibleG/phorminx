@@ -420,7 +420,7 @@ function renderEndCard(meeting) {
   const show = sawRecording && meeting.capture === 'idle' && meeting.sessionId && meeting.historyEnabled;
   byId('end-card').hidden = !show;
   if (!show) return;
-  const final = meeting.finalTranscript || {};
+  const final = meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId ? meeting.finalTranscript : {};
   const progress = byId('end-progress');
   if (final.state === 'running') {
     byId('end-detail').textContent = `Making the final transcript from the full recording. ${final.percent || 0}%. You can close this window.`;

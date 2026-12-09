@@ -9,6 +9,8 @@ mod asset_dialog;
 #[cfg(windows)]
 mod dialog;
 #[cfg(windows)]
+mod downloads;
+#[cfg(windows)]
 mod file;
 #[cfg(windows)]
 mod history_window;
@@ -32,9 +34,9 @@ mod performance;
 mod process;
 #[cfg(windows)]
 mod profile_window;
-mod replace;
 #[cfg(windows)]
 mod registered_hotkey;
+mod replace;
 #[cfg(windows)]
 mod settings_window;
 #[cfg(windows)]
@@ -60,6 +62,8 @@ pub use appearance::{SystemAppearance, system_appearance, system_apps_use_dark_t
 pub use asset_dialog::choose_zip_archive;
 #[cfg(windows)]
 pub use dialog::show_error_dialog;
+#[cfg(windows)]
+pub use downloads::{downloads_folder, show_in_folder};
 #[cfg(windows)]
 pub use file::{AtomicReplaceError, atomic_activate_directory, atomic_replace_file};
 #[cfg(windows)]
@@ -89,8 +93,6 @@ pub use ollama_start::{OllamaStartError, start_verified_ollama};
 #[cfg(windows)]
 pub use overlay::{LauncherPanel, OverlayError, OverlayEvent, OverlayStatus, StatusOverlay};
 #[cfg(windows)]
-pub use snip::{ScreenSnipError, clipboard_sequence, start_screen_snip};
-#[cfg(windows)]
 pub use performance::{
     HostResourceError, HostResourceSnapshot, host_cpu_busy_per_mille,
     host_external_cpu_busy_per_mille, host_resource_snapshot, vulkan_driver_manifests,
@@ -103,9 +105,9 @@ pub use profile_window::{
     ProfileFormatting, ProfileInsertion, ProfileItem, ProfileWindow, ProfileWindowError,
     ProfileWindowEvent,
 };
+pub use registered_hotkey::RegisteredHotkey;
 #[cfg(windows)]
 pub use replace::{ReplaceOutcome, replace_inserted_text};
-pub use registered_hotkey::RegisteredHotkey;
 #[cfg(windows)]
 pub use settings_window::{
     SettingsAccurateBackend, SettingsAccurateModel, SettingsForm, SettingsFormatting,
@@ -119,6 +121,8 @@ pub use shortcut::{
     DEFAULT_LAUNCHER_SHORTCUT, Shortcut, ShortcutAvailabilityError, ShortcutBindings, ShortcutError,
 };
 pub use single_instance::{SingleInstance, SingleInstanceError, activate_existing_window};
+#[cfg(windows)]
+pub use snip::{ScreenSnipError, clipboard_sequence, start_screen_snip};
 #[cfg(windows)]
 pub use startup::{
     LaunchAtLoginError, LaunchAtLoginState, launch_at_login_state, set_launch_at_login,

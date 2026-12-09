@@ -146,8 +146,10 @@ impl DualAudioService {
         microphone_device: Option<String>,
         scratch: PathBuf,
         lock_in_secs: u32,
+        record: Option<RecordTo>,
     ) -> Result<Self, String> {
         let epoch = Instant::now();
+        let file = |name: &str| record.as_ref().map(|to| (to.file(name), to.epoch));
         // Each source resolves its own saved selection (or Windows default).
         let computer = SingleAudioService::start(
             settings.clone(),
@@ -155,6 +157,7 @@ impl DualAudioService {
             output_device.clone(),
             scratch.join("computer"),
             lock_in_secs,
+            file("computer"),
         )?;
         let microphone = SingleAudioService::start(
             settings.clone(),
@@ -162,6 +165,7 @@ impl DualAudioService {
             microphone_device.clone(),
             scratch.join("microphone"),
             lock_in_secs,
+            file("microphone"),
         )?;
         let restart: Restarter = Box::new(move |source, attempt| {
             let (kind, device, name) = if source == 0 {
@@ -183,6 +187,9 @@ impl DualAudioService {
                 device,
                 scratch.join(format!("{name}-restart-{attempt}")),
                 lock_in_secs,
+                record
+                    .as_ref()
+                    .map(|to| (to.file(&format!("{name}-restart-{attempt}")), to.epoch)),
             )
         });
         Ok(Self {

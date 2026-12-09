@@ -18,14 +18,17 @@ pub mod investigations;
 pub mod launcher_investigations;
 pub mod launcher_messaging;
 pub mod launcher_tree;
-pub mod message_arrival;
 mod library_search;
 pub mod lifecycle;
 pub mod meeting_audio;
 pub mod meeting_documents;
+pub mod meeting_export;
+pub mod meeting_final;
 pub mod meeting_memory;
 pub mod meeting_prep;
+pub mod meeting_recording;
 pub mod meeting_workspace;
+pub mod message_arrival;
 pub mod model;
 pub mod model_registry;
 pub mod ollama_onboarding;
@@ -51,10 +54,10 @@ pub mod tauri_investigations;
 mod tauri_keep_awake;
 #[cfg(feature = "tauri-shell")]
 mod tauri_launcher;
-#[cfg(feature = "tauri-preview")]
-pub mod tauri_meetings;
 #[cfg(feature = "tauri-shell")]
 pub mod tauri_meeting_plans;
+#[cfg(feature = "tauri-preview")]
+pub mod tauri_meetings;
 #[cfg(feature = "tauri-shell")]
 mod tauri_messaging;
 #[cfg(feature = "tauri-shell")]

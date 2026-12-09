@@ -139,7 +139,7 @@ function renderLiveStatus(meeting) {
   byId('live-items').hidden = running;
   byId('live-idle').hidden = running || meeting.transcript.length > 0;
   byId('live-latest').hidden = !live || (!running && !meeting.transcript.length);
-  byId('live-cards').hidden = !running && !meeting.finalTranscript?.state;
+  byId('live-cards').hidden = !running && !(meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId && !meeting.savedSession);
   const sources = [!meeting.microphoneMuted && 'mic', !meeting.computerAudioMuted && 'computer'].filter(Boolean);
   const state = meeting.capture === 'listening' ? 'RECORDING' : meeting.capture === 'starting' ? 'STARTING' : 'ENDING';
   byId('live-kicker').textContent = `${state} · ${longClock(meeting.capturedSamples)} · ${sources.length ? sources.join(' and ').toUpperCase() : 'BOTH MUTED'}`;
@@ -147,7 +147,7 @@ function renderLiveStatus(meeting) {
   const items = meeting.importantItems || [];
   byId('live-items-summary').textContent = items.length ? `${items.filter((item) => item.done).length} of ${items.length} covered` : 'No items';
   const settings = typeof appView !== 'undefined' && appView ? appView.settings.meetings : null;
-  const final = meeting.finalTranscript || {};
+  const final = meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId ? meeting.finalTranscript : {};
   const progress = byId('live-after-progress');
   progress.hidden = final.state !== 'running';
   if (final.state === 'running') {
@@ -264,7 +264,9 @@ function render(meeting) {
   }
   renderItems(meeting);
 
-  const nextSessionsKey = JSON.stringify([meeting.sessions, meeting.savedSession, meeting.sessionId]);
+  const saved = window.PhorminxSaved;
+  const progressKey = meeting.finalTranscript ? [meeting.finalTranscript.sessionId, meeting.finalTranscript.state, meeting.finalTranscript.percent] : null;
+  const nextSessionsKey = JSON.stringify([meeting.sessions, meeting.savedSession, meeting.sessionId, progressKey]);
   if (nextSessionsKey !== sessionsKey) {
     sessionsKey = nextSessionsKey;
     const sessions = document.createDocumentFragment();
@@ -272,10 +274,22 @@ function render(meeting) {
       const button = document.createElement('button');
       button.type = 'button';
       button.classList.toggle('active', meeting.savedSession && meeting.sessionId === session.id);
-      button.textContent = session.title || 'Untitled session';
-      const source = document.createElement('small');
-      source.textContent = session.source;
-      button.append(source);
+      if (saved) {
+        const when = document.createElement('small');
+        when.className = 'session-when';
+        when.textContent = saved.sessionLine(session);
+        const title = document.createElement('strong');
+        title.textContent = session.title || 'Untitled session';
+        const status = document.createElement('small');
+        status.className = `session-status ${session.finalState || 'live'}`;
+        status.textContent = saved.sessionStatus(session, meeting.finalTranscript);
+        button.append(when, title, status);
+      } else {
+        button.textContent = session.title || 'Untitled session';
+        const source = document.createElement('small');
+        source.textContent = session.source;
+        button.append(source);
+      }
       button.addEventListener('click', () => { void action('select', String(session.id)); });
       sessions.append(button);
     }
@@ -289,6 +303,7 @@ function render(meeting) {
     if (meeting.savedSession) renderTranscript(meeting, byId('saved-transcript'));
     else byId('saved-transcript').replaceChildren(textRow('', 'Select a session to read its transcript.'));
   }
+  if (saved) saved.render(meeting);
 
   const nextSettingsKey = JSON.stringify([
     meeting.inputDevices, meeting.outputDevices, meeting.availableModels,
