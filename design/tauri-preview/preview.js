@@ -5,14 +5,10 @@ let refreshInFlight = false;
 let settingsKey = '';
 let transcriptKey = '';
 let savedTranscriptKey = '';
-let messagesKey = '';
 let sessionsKey = '';
 
 // Live translation can also go to the AI connected as "Your AI" (ai-setup.js).
 const CONNECTED_TRANSLATION = '@connected-ai';
-function translationModelName(model) {
-  return model === CONNECTED_TRANSLATION ? 'Your AI' : model;
-}
 const translationAiSetup = window.PhorminxAiSetup && document.getElementById('translation-ai-setup')
   ? window.PhorminxAiSetup.create(document.getElementById('translation-ai-setup'))
   : null;
@@ -83,17 +79,96 @@ function renderTranscript(meeting, target) {
       }
     });
   }
-  const provisional = target === byId('transcript') && meeting.provisionalText
-    ? transcriptParts(meeting.provisionalText, '').map((part) => part.text).join(' ')
-    : '';
+  target.replaceChildren(fragment);
+  if (!shown) target.append(textRow('', 'Nothing transcribed yet.'));
+}
+
+// The main window's Live page while a meeting runs: the companion has the
+// meeting; this page shows only the latest lines and a short status.
+const SPEAKER_NAMES = {microphone: 'You', computer: 'Others'};
+const LATEST_LINES = 3;
+
+function renderLatest(meeting) {
+  const parts = [];
+  for (const line of meeting.transcript) {
+    for (const part of transcriptParts(line.text, line.source)) parts.push({...part, at: line.startSample});
+  }
+  const rows = parts.slice(-LATEST_LINES).map((part) => {
+    const row = document.createElement('div');
+    row.className = 'latest-line';
+    const time = document.createElement('time');
+    time.textContent = longClock(part.at);
+    const who = document.createElement('span');
+    who.className = `latest-who ${part.source}`;
+    who.textContent = SPEAKER_NAMES[part.source] || '';
+    const text = document.createElement('p');
+    text.textContent = part.text;
+    row.append(time, who, text);
+    return row;
+  });
+  const provisional = meeting.provisionalText ? transcriptParts(meeting.provisionalText, '').map((part) => part.text).join(' ') : '';
   if (provisional) {
     const row = document.createElement('div');
-    row.className = 'provisional';
-    row.textContent = provisional;
-    fragment.append(row);
+    row.className = 'latest-line provisional';
+    row.append(document.createElement('time'), document.createElement('span'));
+    const text = document.createElement('p');
+    text.textContent = `${provisional}…`;
+    row.append(text);
+    rows.push(row);
   }
-  target.replaceChildren(fragment);
-  if (!shown && !provisional) target.append(textRow('', 'Nothing transcribed yet.'));
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'latest-empty';
+    empty.textContent = meeting.capture === 'listening' ? 'Listening…' : 'Nothing transcribed yet.';
+    rows.push(empty);
+  }
+  byId('transcript').replaceChildren(...rows);
+}
+
+function longClock(samples) {
+  const seconds = Math.floor(samples / 16000);
+  const hours = Math.floor(seconds / 3600);
+  return `${String(hours).padStart(2, '0')}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function renderLiveStatus(meeting) {
+  const running = meeting.capture !== 'idle';
+  // A saved session opened from Saved sessions is not the live meeting.
+  const live = running || !meeting.savedSession;
+  byId('live-status').hidden = !running;
+  byId('live-items').hidden = running;
+  byId('live-idle').hidden = running || meeting.transcript.length > 0;
+  byId('live-latest').hidden = !live || (!running && !meeting.transcript.length);
+  byId('live-cards').hidden = !running && !meeting.finalTranscript?.state;
+  const sources = [!meeting.microphoneMuted && 'mic', !meeting.computerAudioMuted && 'computer'].filter(Boolean);
+  const state = meeting.capture === 'listening' ? 'RECORDING' : meeting.capture === 'starting' ? 'STARTING' : 'ENDING';
+  byId('live-kicker').textContent = `${state} · ${longClock(meeting.capturedSamples)} · ${sources.length ? sources.join(' and ').toUpperCase() : 'BOTH MUTED'}`;
+  byId('live-title').textContent = meeting.title || 'Untitled session';
+  const items = meeting.importantItems || [];
+  byId('live-items-summary').textContent = items.length ? `${items.filter((item) => item.done).length} of ${items.length} covered` : 'No items';
+  const settings = typeof appView !== 'undefined' && appView ? appView.settings.meetings : null;
+  const final = meeting.finalTranscript || {};
+  const progress = byId('live-after-progress');
+  progress.hidden = final.state !== 'running';
+  if (final.state === 'running') {
+    byId('live-after-title').textContent = `Improving the transcript · ${final.percent || 0}%`;
+    byId('live-after-detail').textContent = final.detail || 'Reprocessing the full recording';
+    progress.querySelector('i').style.width = `${final.percent || 0}%`;
+  } else if (final.state === 'done') {
+    byId('live-after-title').textContent = 'Final transcript ready';
+    byId('live-after-detail').textContent = 'Open it in Saved sessions';
+  } else if (final.state === 'failed') {
+    byId('live-after-title').textContent = 'Final transcript not made';
+    byId('live-after-detail').textContent = final.detail || 'The live transcript was kept';
+  } else if (settings && !settings.finalTranscript) {
+    byId('live-after-title').textContent = 'Live transcript only';
+    byId('live-after-detail').textContent = 'Turn on the final transcript in Settings › Meetings';
+  } else {
+    byId('live-after-title').textContent = 'Final transcript';
+    byId('live-after-detail').textContent = 'The full recording is reprocessed when you end';
+  }
+  byId('live-assistant-title').textContent = meeting.aiLinkProvider ? meeting.aiLinkLabel : meeting.commentaryModel ? `This PC · ${meeting.commentaryModel}` : 'This PC';
+  byId('live-assistant-detail').textContent = meeting.autoCommentaryEnabled ? 'Commentary on in the companion' : 'Answers in the companion';
 }
 
 function clock(samples) {
@@ -116,10 +191,11 @@ function renderCaptureControls(meeting) {
   const start = byId('start');
   const stop = byId('stop');
   start.disabled = capture !== 'idle';
-  start.textContent = capture === 'starting' ? 'Starting…' : capture === 'idle' ? 'Start meeting' : 'Recording';
+  start.hidden = capture === 'listening' || capture === 'stopping';
+  start.textContent = capture === 'starting' ? 'Starting…' : 'Start meeting';
   start.classList.toggle('busy', capture === 'starting');
   stop.disabled = capture === 'idle' || capture === 'stopping';
-  stop.textContent = capture === 'stopping' ? 'Finishing…' : 'Finish';
+  stop.textContent = capture === 'stopping' ? 'Ending…' : 'End meeting';
   stop.classList.toggle('busy', capture === 'stopping');
   const state = byId('meeting-state');
   state.textContent = capture === 'listening' ? `Recording ${clock(meeting.capturedSamples)}`
@@ -138,50 +214,10 @@ function renderCaptureControls(meeting) {
 }
 
 
-// Commentary is set apart from answers: it can be dismissed, and a suggested
-// important item ("PIN:") becomes a button.
-const dismissedCommentary = new Set();
-
-function commentaryRow(line, items) {
-  const row = document.createElement('div');
-  row.className = 'line commentary';
-  const head = document.createElement('div');
-  head.className = 'commentary-head';
-  const heading = document.createElement('small');
-  heading.textContent = 'COMMENTARY';
-  const dismiss = document.createElement('button');
-  dismiss.type = 'button';
-  dismiss.className = 'commentary-dismiss';
-  dismiss.textContent = 'Dismiss';
-  dismiss.addEventListener('click', () => { dismissedCommentary.add(line.text); messagesKey = ''; void refreshNow(); });
-  head.append(heading, dismiss);
-  const parts = commentaryParts(line.text);
-  const answer = document.createElement('div');
-  answer.className = 'markdown';
-  answer.append(renderMarkdown(parts.body));
-  row.append(head, answer);
-  for (const pin of parts.pins) row.append(pinButton(pin, items));
-  return row;
-}
-
-function pinButton(pin, items) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'pin-suggestion';
-  const pinned = hasItem(items, pin);
-  button.disabled = pinned;
-  button.textContent = pinned ? `Pinned · ${pin}` : `+ Pin as important · ${pin}`;
-  button.addEventListener('click', () => { void action('pin-item', pin); });
-  return button;
-}
-
 let itemsKey = '';
 let currentItems = [];
 
 function renderItems(meeting) {
-  const style = byId('commentary-style');
-  if (!style.options.length) for (const [value, label] of COMMENTARY_STYLES) style.append(new Option(label, value));
-  if (document.activeElement !== style) style.value = meeting.commentaryStyle || '';
   const lockIn = byId('live-text-lock-in');
   if (lockIn && document.activeElement !== lockIn) lockIn.value = String(meeting.liveTextLockInSecs || 5);
   const nextKey = JSON.stringify([meeting.importantItems, meeting.planTitle]);
@@ -220,45 +256,13 @@ function render(meeting) {
     byId('status').textContent = `${meeting.capture} · ${meeting.notice || meeting.translationNotice || 'Local meeting worker ready'}`;
   }
   renderCaptureControls(meeting);
-  const translation = byId('translation');
-  translation.textContent = meeting.translationActive ? `Translation on · ${meeting.translationLanguage}` : 'Translation off';
-  translation.setAttribute('aria-pressed', String(meeting.translationActive));
-  translation.title = meeting.translationLanguage && meeting.translationModel
-    ? `${meeting.translationLanguage} · ${translationModelName(meeting.translationModel)}`
-    : 'Choose a language and model in Meeting settings';
-  byId('commentary').textContent = meeting.autoCommentaryEnabled ? 'Commentary on' : 'Commentary off';
-  byId('commentary').setAttribute('aria-pressed', String(meeting.autoCommentaryEnabled));
-  byId('commentary').title = meeting.commentaryModel ? `Commentary with ${meeting.commentaryModel}` : 'Choose a local Ollama model in Meeting settings';
-  const nextTranscriptKey = JSON.stringify([meeting.transcript, meeting.translations, meeting.provisionalText]);
+  renderLiveStatus(meeting);
+  const nextTranscriptKey = JSON.stringify([meeting.transcript, meeting.provisionalText, meeting.capture]);
   if (nextTranscriptKey !== transcriptKey) {
     transcriptKey = nextTranscriptKey;
-    renderTranscript(meeting, byId('transcript'));
+    renderLatest(meeting);
   }
   renderItems(meeting);
-  const nextMessagesKey = JSON.stringify([meeting.messages, meeting.importantItems, [...dismissedCommentary]]);
-  if (nextMessagesKey !== messagesKey) {
-    messagesKey = nextMessagesKey;
-    const messages = document.createDocumentFragment();
-    for (const line of meeting.messages) {
-      if (line.kind === 'commentary' && dismissedCommentary.has(line.text)) continue;
-      if (line.role === 'You' || !line.text) {
-        messages.append(textRow(line.role.toUpperCase(), line.text || (line.status === 'waiting' ? 'Thinking…' : '')));
-      } else if (line.kind === 'commentary') {
-        messages.append(commentaryRow(line, meeting.importantItems));
-      } else {
-        const row = document.createElement('div');
-        row.className = 'line';
-        const heading = document.createElement('small');
-        heading.textContent = line.role.toUpperCase();
-        const answer = document.createElement('div');
-        answer.className = 'markdown';
-        answer.append(renderMarkdown(line.text));
-        row.append(heading, answer);
-        messages.append(row);
-      }
-    }
-    byId('messages').replaceChildren(messages);
-  }
 
   const nextSessionsKey = JSON.stringify([meeting.sessions, meeting.savedSession, meeting.sessionId]);
   if (nextSessionsKey !== sessionsKey) {
@@ -342,7 +346,6 @@ byId('stop').addEventListener('click', async () => {
   byId('stop').textContent = 'Finishing…';
   if (!await action('stop')) pendingCapture = '';
 });
-byId('translation').addEventListener('click', () => { void action('translation'); });
 byId('meeting-saved-close').addEventListener('click', () => { byId('meeting-saved').hidden = true; });
 byId('meeting-saved-open').addEventListener('click', () => {
   byId('meeting-saved').hidden = true;
@@ -350,8 +353,6 @@ byId('meeting-saved-open').addEventListener('click', () => {
   if (savedSessionId) void action('select', String(savedSessionId));
 });
 byId('companion').addEventListener('click', () => { void action('companion'); });
-byId('commentary').addEventListener('click', () => { void action('commentary'); });
-byId('commentary-style').addEventListener('change', (event) => { void action('commentary-style', event.target.value); });
 byId('live-text-lock-in')?.addEventListener('change', (event) => { void action('live-text-lock-in', event.target.value); });
 byId('live-item-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -404,17 +405,5 @@ async function saveMeetingTranslation({onlyIfChanged = false} = {}) {
   await invoke('meeting_save_translation', {language, model});
   await refreshNow();
 }
-byId('ask').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const input = byId('question');
-  const value = input.value.trim();
-  if (!value) return;
-  input.disabled = true;
-  const sent = await action('ask', value);
-  if (sent) input.value = '';
-  input.disabled = false;
-  input.focus();
-});
-
 if (invoke) { void refresh(); setInterval(() => { void refresh(); }, 250); }
 else byId('status').textContent = 'Open this preview in the Phorminx Tauri application.';

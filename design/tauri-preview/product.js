@@ -1034,6 +1034,7 @@ node('meeting-final-model').addEventListener('change', updateSpeechHint);
 for (const button of document.querySelectorAll('[data-settings-jump]')) button.addEventListener('click', () => showSettingsTab(button.dataset.settingsJump));
 for (const button of document.querySelectorAll('[data-route-jump]')) button.addEventListener('click', () => showRoute(button.dataset.routeJump));
 node('settings-back-meetings').addEventListener('click', () => showRoute('live'));
+for (const button of document.querySelectorAll('[data-settings-route]')) button.addEventListener('click', () => { showRoute('settings'); showSettingsTab(button.dataset.settingsRoute); });
 
 node('models-save').addEventListener('click', async () => {
   const result = node('models-result');
