@@ -306,7 +306,7 @@ async function refresh() {
   refreshInFlight = true;
   try {
     const meeting = await invoke('meeting_snapshot', {since: revision < 0 ? null : revision});
-    if (meeting) { revision = meeting.revision; render(meeting); }
+    if (meeting) { revision = meeting.revision; lastMeeting = meeting; render(meeting); }
   } catch (error) { byId('status').textContent = String(error); }
   finally { refreshInFlight = false; }
 }
@@ -360,17 +360,16 @@ byId('live-item-form').addEventListener('submit', async (event) => {
   if (text && await action('pin-item', text)) input.value = '';
 });
 byId('search').addEventListener('submit', (event) => { event.preventDefault(); void action('search', byId('query').value.trim()); });
-byId('devices-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
+// Settings › Meetings saves these (product.js calls them from its Save).
+let lastMeeting = null;
+async function saveMeetingDevices({onlyIfChanged = false} = {}) {
   if (!invoke) return;
-  try {
-    await invoke('meeting_save_devices', {
-      outputDevice: byId('output-device').value || null,
-      microphoneDevice: byId('input-device').value || null,
-    });
-    await refresh();
-  } catch (error) { byId('status').textContent = String(error); }
-});
+  const outputDevice = byId('output-device').value || null;
+  const microphoneDevice = byId('input-device').value || null;
+  if (onlyIfChanged && lastMeeting && outputDevice === (lastMeeting.selectedOutputDevice || null) && microphoneDevice === (lastMeeting.selectedInputDevice || null)) return;
+  await invoke('meeting_save_devices', {outputDevice, microphoneDevice});
+  await refreshNow();
+}
 // Live translation targets. The value is the name the translation model is told.
 const TRANSLATION_LANGUAGES = ['Arabic', 'Bengali', 'Chinese (Simplified)', 'Chinese (Traditional)', 'Czech', 'Danish', 'Dutch', 'English', 'Finnish', 'French', 'German', 'Greek', 'Hebrew', 'Hindi', 'Hungarian', 'Indonesian', 'Italian', 'Japanese', 'Korean', 'Norwegian', 'Persian', 'Polish', 'Portuguese (Brazil)', 'Portuguese (Portugal)', 'Romanian', 'Russian', 'Spanish', 'Swedish', 'Tagalog', 'Thai', 'Turkish', 'Ukrainian', 'Urdu', 'Vietnamese'];
 // Earlier versions took free text; common spellings map onto the list.
@@ -395,17 +394,16 @@ function setTranslationLanguage(saved) {
 }
 setTranslationLanguage('');
 
-byId('translation-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
+async function saveMeetingTranslation({onlyIfChanged = false} = {}) {
   if (!invoke) return;
-  try {
-    await invoke('meeting_save_translation', {
-      language: byId('translation-language').value,
-      model: byId('translation-model').value,
-    });
-    await refresh();
-  } catch (error) { byId('status').textContent = String(error); }
-});
+  const language = byId('translation-language').value;
+  const model = byId('translation-model').value;
+  if (onlyIfChanged && lastMeeting && language === canonicalLanguage(lastMeeting.translationLanguage || '') && model === (lastMeeting.translationModel || '')) return;
+  // A language without a model is kept for later; the model is chosen in Settings › Models.
+  if (language && !model) throw new Error('Choose a live translation model in Settings › Models first.');
+  await invoke('meeting_save_translation', {language, model});
+  await refreshNow();
+}
 byId('ask').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = byId('question');

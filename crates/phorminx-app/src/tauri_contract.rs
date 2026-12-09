@@ -223,6 +223,20 @@ pub struct AppSettingsView {
     pub history_retention: String,
     pub launch_at_login: bool,
     pub embedding_model: Option<String>,
+    /// The dictation Whisper model's manifest id, when it is a pinned one.
+    pub accurate_model_id: Option<String>,
+    pub meetings: MeetingSettingsView,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingSettingsView {
+    pub live_speech: String,
+    pub final_transcript: bool,
+    pub final_model: String,
+    pub fix_unclear_words: bool,
+    pub cleanup_model: String,
+    pub keep_recording: &'static str,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -357,6 +371,23 @@ impl From<&UiSnapshot> for AppView {
                 .into(),
                 launch_at_login: settings.startup.launch_at_login,
                 embedding_model: settings.search.embedding_model.clone(),
+                accurate_model_id: settings
+                    .recognition
+                    .accurate_model
+                    .manifest_id()
+                    .map(str::to_owned),
+                meetings: MeetingSettingsView {
+                    live_speech: settings.meetings.live_speech.clone(),
+                    final_transcript: settings.meetings.final_transcript,
+                    final_model: settings.meetings.final_model.clone(),
+                    fix_unclear_words: settings.meetings.fix_unclear_words,
+                    cleanup_model: settings.meetings.cleanup_model.clone(),
+                    keep_recording: match settings.meetings.keep_recording {
+                        crate::settings::RecordingRetention::AfterFinal => "after-final",
+                        crate::settings::RecordingRetention::ThirtyDays => "thirty-days",
+                        crate::settings::RecordingRetention::UntilDeleted => "until-deleted",
+                    },
+                },
             },
             systems: vec![
                 SystemView {

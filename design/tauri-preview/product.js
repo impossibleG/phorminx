@@ -17,6 +17,8 @@ let historyGeneration = null;
 let historyHits = null;
 let historySearchTimer = null;
 let providerDirty = false;
+let modelsDirty = false;
+let meetingsDirty = false;
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -26,6 +28,12 @@ function makeElement(tag, className, text) {
 }
 
 function showRoute(route, persist = true) {
+  // Meeting settings moved to Settings › Meetings; the old tab jumps there.
+  if (route === 'meeting-settings') {
+    showRoute('settings', persist);
+    showSettingsTab('meetings');
+    return;
+  }
   if (currentRoute === 'settings' && route !== 'settings' && capturingShortcut) void endShortcutCapture();
   // The meeting chat log already owns id="messages", so the Messages page is #messaging.
   const pageId = route === 'settings' ? 'app-settings' : route === 'messages' ? 'messaging' : route;
@@ -48,7 +56,6 @@ function showRoute(route, persist = true) {
   if (route === 'models' || route === 'benchmarks') void window.PhorminxModels?.refresh();
   if (route === 'setup') { void refreshSetup(); void refreshUpdates(); void refreshRepair(); }
   if (route === 'history' && node('history-query').value.trim()) void startHistorySearch();
-  if (route === 'meeting-settings') void refreshProvider();
   if (route === 'prompts') window.dispatchEvent(new Event('prompts:show'));
   if (route === 'benchmarks') void showBenchmarks();
   document.dispatchEvent(new CustomEvent('phorminx:route', {detail: route}));
@@ -70,6 +77,9 @@ function showSettingsTab(tab) {
     button.setAttribute('aria-selected', String(active));
   }
   for (const panel of document.querySelectorAll('.settings-panel')) panel.hidden = panel.id !== `settings-${tab}`;
+  node('settings-back-meetings').hidden = tab !== 'meetings';
+  if (tab === 'meetings' || tab === 'models') void refreshProvider();
+  if (tab === 'models') void window.PhorminxModels?.refresh();
   if (tab === 'dictation') void refreshInputDevices();
   if (tab === 'updates') void refreshUpdates();
   if (tab === 'dictation' && !customInstructionsLoaded && hostInvoke) {
@@ -308,19 +318,91 @@ function updateFormattingHint() {
   hint.hidden = !hint.textContent;
 }
 
+// Settings › Models: one speech list per job. Each list offers what is
+// installed (from the model registry) plus the current choice.
+const SPEECH_LABELS = {
+  'whisper-large-v3-turbo-q8-0': 'Whisper Large Turbo · most accurate',
+  'whisper-small-en-q5-1': 'Whisper Small · English',
+  'whisper-base-multilingual-f16': 'Whisper Base · many languages',
+  'whisper-base-en-f16': 'Whisper Base · English',
+  'whisper-tiny-multilingual-f16': 'Whisper Tiny · many languages',
+  'whisper-tiny-en-f16': 'Whisper Tiny · English',
+};
+// Dictation can switch to these (the others have no dictation profile yet).
+const DICTATION_WHISPER = ['whisper-large-v3-turbo-q8-0', 'whisper-base-multilingual-f16', 'whisper-base-en-f16', 'whisper-tiny-multilingual-f16', 'whisper-tiny-en-f16'];
+const INSTANT_LABEL = 'Instant · Vosk · fastest';
+
+function installedSpeech() {
+  const entries = window.PhorminxModels?.entries() || [];
+  return {
+    known: entries.length > 0,
+    whisper: new Set(entries.filter((entry) => entry.family === 'whisper' && entry.installed && entry.id).map((entry) => entry.id)),
+    vosk: entries.some((entry) => entry.family === 'vosk' && entry.installed),
+  };
+}
+
+function fillSelect(select, options, value) {
+  select.replaceChildren(...options.map(([optionValue, label]) => {
+    const option = makeElement('option', '', label);
+    option.value = optionValue;
+    return option;
+  }));
+  select.value = value;
+}
+
+function speechLabel(id) {
+  return id === 'instant' ? INSTANT_LABEL : SPEECH_LABELS[id] || (id === 'custom' ? 'Your own Whisper file' : id);
+}
+
+function dictationSpeech(view) {
+  return view.settings.recognitionMode === 'instant' ? 'instant' : view.settings.accurateModelId || 'custom';
+}
+
+function renderSpeechChoices(view) {
+  const installed = installedSpeech();
+  const missing = (id) => installed.known && (id === 'instant' ? !installed.vosk : !installed.whisper.has(id));
+  const label = (id, note) => `${speechLabel(id)}${missing(id) ? note : ''}`;
+  const current = dictationSpeech(view);
+  const dictation = DICTATION_WHISPER.filter((id) => installed.whisper.has(id)).map((id) => [id, speechLabel(id)]);
+  if (installed.vosk) dictation.push(['instant', INSTANT_LABEL]);
+  if (!dictation.some(([id]) => id === current)) dictation.unshift([current, label(current, ' · not installed')]);
+  fillSelect(node('dictation-speech'), dictation, current);
+
+  const meetings = view.settings.meetings;
+  const live = [['', 'Same as dictation'], ...Object.keys(SPEECH_LABELS).filter((id) => installed.whisper.has(id)).map((id) => [id, speechLabel(id)])];
+  if (installed.vosk) live.push(['instant', INSTANT_LABEL]);
+  if (!live.some(([id]) => id === meetings.liveSpeech)) live.push([meetings.liveSpeech, label(meetings.liveSpeech, ' · not installed, uses dictation')]);
+  fillSelect(node('meeting-live-speech'), live, meetings.liveSpeech);
+
+  const final = Object.keys(SPEECH_LABELS).filter((id) => installed.whisper.has(id)).map((id) => [id, speechLabel(id)]);
+  if (!final.some(([id]) => id === meetings.finalModel)) final.unshift([meetings.finalModel, label(meetings.finalModel, ' · not installed')]);
+  fillSelect(node('meeting-final-model'), final, meetings.finalModel);
+  updateSpeechHint();
+}
+
+function updateSpeechHint() {
+  const installed = installedSpeech();
+  const final = node('meeting-final-model').value;
+  const hint = node('speech-hint');
+  const notes = [];
+  if (installed.known && final && !installed.whisper.has(final)) notes.push(`${speechLabel(final)} is not installed yet. Install it on the Models page so meetings can get a final transcript.`);
+  if (installed.known && installed.whisper.size < 2 && !installed.vosk) notes.push('Install more speech models on the Models page to choose between them here.');
+  hint.textContent = notes.join(' ');
+  hint.hidden = !notes.length;
+}
+
+function renderModelSummaries(view) {
+  node('dictation-speech-summary').textContent = speechLabel(dictationSpeech(view));
+  node('formatting-model-summary').textContent = view.settings.formattingModel || 'No model';
+}
+
+// "Fix unclear words" and the recording only matter with a final transcript.
+function updateMeetingAfterState() {
+  const on = node('meeting-final-transcript').checked;
+  node('meeting-fix-words').disabled = !on;
+}
+
 function renderModels(view, notice) {
-  node('selected-whisper').textContent = `Selected: ${view.settings.accurateModel}`;
-  node('vosk-state').textContent = view.systems.find((system) => system.name === 'Vosk')?.message || 'Checking assets…';
-  const fragment = document.createDocumentFragment();
-  for (const model of view.ollamaModels) {
-    const row = makeElement('div', 'record-row');
-    const size = model.sizeBytes ? ` · ${(model.sizeBytes / 1048576).toFixed(0)} MiB` : '';
-    const structured = model.sizeBytes && model.sizeBytes >= STRUCTURED_MODEL_BYTES ? ' · good for Structured' : '';
-    row.append(makeElement('small', '', model.selected ? 'SELECTED' : 'INSTALLED'), makeElement('span', '', `${model.name}${size}${structured}`));
-    fragment.append(row);
-  }
-  if (!view.ollamaModels.length) fragment.append(makeElement('div', 'record-row', view.systems.find((system) => system.name === 'Ollama')?.message || 'No local models found.'));
-  node('ollama-models')?.replaceChildren(fragment);
   node('model-result').textContent = notice || '';
 }
 
@@ -443,7 +525,7 @@ async function refreshProvider() {
     node('provider-key').value = '';
     node('provider-key').placeholder = provider.hasCredential ? 'Saved key retained when blank' : 'Optional for local Ollama';
     node('provider-clear-key').checked = false;
-  } catch (error) { node('provider-result').textContent = String(error); }
+  } catch (error) { node('models-result').textContent = String(error); }
 }
 
 async function startSetupAction(id, consentConfirmed) {
@@ -590,13 +672,26 @@ function renderApp(view, runtimeStatus, notice) {
     node('show-live-text').checked = view.settings.showLiveText !== false;
   }
   if (!dictationDirty) {
+    node('minimum-rms').value = view.settings.minimumRms;
+    node('formatting-strength').value = view.settings.formattingStrength;
+    node('formatting-passes').value = String(view.settings.formattingPasses || 2);
+  }
+  renderModelSummaries(view);
+  if (!meetingsDirty) {
+    const meetings = view.settings.meetings;
+    node('meeting-final-transcript').checked = meetings.finalTranscript;
+    node('meeting-fix-words').checked = meetings.fixUnclearWords;
+    node('meeting-keep-recording').value = meetings.keepRecording;
+    updateMeetingAfterState();
+  }
+  if (!modelsDirty) {
     node('recognition-mode').value = view.settings.recognitionMode;
     node('accurate-backend').value = view.settings.accurateBackend;
     node('recognition-language').value = view.settings.language;
-    node('minimum-rms').value = view.settings.minimumRms;
-    node('formatting-strength').value = view.settings.formattingStrength;
     node('model-residency').value = view.settings.modelResidency;
-    node('formatting-passes').value = String(view.settings.formattingPasses || 2);
+    node('embedding-model').value = view.settings.embeddingModel || '';
+    node('meeting-cleanup-model').value = view.settings.meetings.cleanupModel || '';
+    renderSpeechChoices(view);
     const select = node('formatting-model');
     const options = [makeElement('option', '', 'No model')];
     options[0].value = '';
@@ -616,7 +711,6 @@ function renderApp(view, runtimeStatus, notice) {
   updateFormattingHint();
   if (!privacyDirty) {
     node('history-retention').value = view.settings.historyRetention;
-    node('embedding-model').value = view.settings.embeddingModel || '';
     node('launch-at-login').checked = view.settings.launchAtLogin;
     node('direct-shortcut').value = view.settings.directShortcut || '';
   }
@@ -720,12 +814,13 @@ node('open-feedback').addEventListener('click', async () => {
 node('new-action').addEventListener('click', () => openActionEditor());
 node('new-lexicon').addEventListener('click', () => openLexiconEditor());
 node('new-profile').addEventListener('click', () => openProfileEditor());
-node('provider-form').addEventListener('input', () => { providerDirty = true; });
-node('provider-form').addEventListener('change', () => { providerDirty = true; });
-node('provider-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  node('provider-result').textContent = 'Saving…';
-  try {
+for (const fields of document.querySelectorAll('.provider-fields')) {
+  fields.addEventListener('input', () => { providerDirty = true; });
+  fields.addEventListener('change', () => { providerDirty = true; });
+}
+// The assistant's provider fields are in Settings › Models and its
+// instructions in Settings › Meetings; both save buttons call this.
+async function saveProviderSettings() {
     const before = await hostInvoke('meeting_provider');
     await hostInvoke('meeting_save_provider', {provider: {
       kind: node('provider-kind').value,
@@ -747,10 +842,8 @@ node('provider-form').addEventListener('submit', async (event) => {
       throw new Error(meeting?.notice || 'Assistant settings were not confirmed.');
     }
     providerDirty = false;
-    node('provider-result').textContent = 'Saved.';
     await refreshProvider();
-  } catch (error) { node('provider-result').textContent = String(error); }
-});
+}
 node('setup-consent').addEventListener('close', () => {
   const id = pendingSetupAction;
   pendingSetupAction = null;
@@ -770,20 +863,6 @@ node('bootstrap-consent').addEventListener('close', async () => {
 node('setup-start').addEventListener('click', async () => {
   try { await hostInvoke('plugin:phorminx-host|host_action', {kind: 'start-after-setup'}); }
   catch (error) { node('setup-summary').textContent = String(error); }
-});
-for (const button of document.querySelectorAll('[data-whisper-model]')) {
-  button.addEventListener('click', async () => {
-    try {
-      node('model-result').textContent = 'Starting verified download…';
-      await hostInvoke('plugin:phorminx-host|host_select_whisper_model', {manifestId: button.dataset.whisperModel});
-    } catch (error) { node('model-result').textContent = String(error); }
-  });
-}
-node('install-vosk').addEventListener('click', async () => {
-  try {
-    node('model-result').textContent = 'Installing verified Vosk assets…';
-    await hostInvoke('plugin:phorminx-host|host_install_vosk');
-  } catch (error) { node('model-result').textContent = String(error); }
 });
 node('profile-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -905,26 +984,95 @@ node('dictation-form').addEventListener('input', () => { dictationDirty = true; 
 node('dictation-form').addEventListener('change', () => { dictationDirty = true; updateFormattingHint(); });
 node('privacy-form').addEventListener('input', () => { privacyDirty = true; });
 node('privacy-form').addEventListener('change', () => { privacyDirty = true; });
+// Dictation and Settings › Models share one save: the fields live on both
+// tabs, and the backend takes them together.
+function saveDictationSettings(whisper = null) {
+  return hostInvoke('plugin:phorminx-host|host_save_dictation_settings', {
+    mode: node('recognition-mode').value,
+    backend: node('accurate-backend').value,
+    microphone: node('dictation-microphone').value || null,
+    language: node('recognition-language').value.trim(),
+    minimumRms: node('minimum-rms').value,
+    strength: node('formatting-strength').value,
+    model: node('formatting-model').value || null,
+    lifecycle: node('model-residency').value,
+    customInstructions: node('custom-instructions').value.trim() || null,
+    passes: Number(node('formatting-passes').value),
+    whisper,
+  });
+}
+
+function saveMeetingPrefs() {
+  return hostInvoke('host_save_meeting_settings', {
+    liveSpeech: node('meeting-live-speech').value,
+    finalTranscript: node('meeting-final-transcript').checked,
+    finalModel: node('meeting-final-model').value,
+    fixUnclearWords: node('meeting-fix-words').checked,
+    cleanupModel: node('meeting-cleanup-model').value.trim(),
+    keepRecording: node('meeting-keep-recording').value,
+  });
+}
+
 node('dictation-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   node('dictation-result').textContent = 'Saving…';
   try {
-    await hostInvoke('plugin:phorminx-host|host_save_dictation_settings', {
-      mode: node('recognition-mode').value,
-      backend: node('accurate-backend').value,
-      microphone: node('dictation-microphone').value || null,
-      language: node('recognition-language').value.trim(),
-      minimumRms: node('minimum-rms').value,
-      strength: node('formatting-strength').value,
-      model: node('formatting-model').value || null,
-      lifecycle: node('model-residency').value,
-      customInstructions: node('custom-instructions').value.trim() || null,
-      passes: Number(node('formatting-passes').value),
-    });
+    await saveDictationSettings();
     dictationDirty = false;
     node('dictation-result').textContent = 'Saved.';
     await refreshApp();
   } catch (error) { node('dictation-result').textContent = String(error); }
+});
+
+for (const id of ['models-form', 'meetings-form']) {
+  const mark = () => { if (id === 'models-form') modelsDirty = true; else meetingsDirty = true; };
+  node(id).addEventListener('input', mark);
+  node(id).addEventListener('change', mark);
+}
+node('meeting-final-transcript').addEventListener('change', updateMeetingAfterState);
+node('meeting-final-model').addEventListener('change', updateSpeechHint);
+for (const button of document.querySelectorAll('[data-settings-jump]')) button.addEventListener('click', () => showSettingsTab(button.dataset.settingsJump));
+for (const button of document.querySelectorAll('[data-route-jump]')) button.addEventListener('click', () => showRoute(button.dataset.routeJump));
+node('settings-back-meetings').addEventListener('click', () => showRoute('live'));
+
+node('models-save').addEventListener('click', async () => {
+  const result = node('models-result');
+  result.textContent = 'Saving…';
+  try {
+    const speech = node('dictation-speech').value;
+    if (speech === 'instant') node('recognition-mode').value = 'instant';
+    else if (speech) node('recognition-mode').value = 'accurate';
+    const whisper = speech && speech !== 'instant' && speech !== 'custom' ? speech : null;
+    await saveDictationSettings(whisper);
+    await saveMeetingPrefs();
+    if ((node('embedding-model').value.trim() || null) !== (appView?.settings.embeddingModel || null)) {
+      await hostInvoke('plugin:phorminx-host|host_save_privacy_settings', {
+        retention: appView.settings.historyRetention,
+        embeddingModel: node('embedding-model').value.trim() || null,
+        launchAtLogin: appView.settings.launchAtLogin,
+        directShortcut: appView.settings.directShortcut || null,
+      });
+    }
+    if (typeof saveMeetingTranslation === 'function') await saveMeetingTranslation({onlyIfChanged: true});
+    if (providerDirty) await saveProviderSettings();
+    modelsDirty = false;
+    result.textContent = 'Saved.';
+    await refreshApp();
+  } catch (error) { result.textContent = String(error?.message || error); }
+});
+
+node('meetings-save').addEventListener('click', async () => {
+  const result = node('meetings-result');
+  result.textContent = 'Saving…';
+  try {
+    if (typeof saveMeetingDevices === 'function') await saveMeetingDevices({onlyIfChanged: true});
+    await saveMeetingPrefs();
+    if (typeof saveMeetingTranslation === 'function') await saveMeetingTranslation({onlyIfChanged: true});
+    if (providerDirty) await saveProviderSettings();
+    meetingsDirty = false;
+    result.textContent = 'Saved.';
+    await refreshApp();
+  } catch (error) { result.textContent = String(error?.message || error); }
 });
 node('privacy-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1000,17 +1148,25 @@ function renderRegistry(entries) {
     row.setAttribute('role', 'listitem');
     const head = makeElement('div', 'model-entry-head');
     const size = entry.sizeBytes ? ` · ${entry.sizeBytes >= 1073741824 ? `${(entry.sizeBytes / 1073741824).toFixed(1)} GB` : `${Math.round(entry.sizeBytes / 1048576)} MB`}` : '';
-    head.append(makeElement('strong', '', entry.name), makeElement('small', '', `${MODEL_FAMILIES[entry.family] || entry.family}${size} · ${entry.installed ? 'Installed' : 'Not installed'}`));
+    const title = entry.family === 'whisper' && SPEECH_LABELS[entry.id] ? SPEECH_LABELS[entry.id] : entry.family === 'vosk' ? INSTANT_LABEL : entry.name;
+    head.append(makeElement('strong', '', title), makeElement('small', '', `${MODEL_FAMILIES[entry.family] || entry.family}${size} · ${entry.installed ? 'Installed' : 'Not installed'}${entry.installed && !entry.usedBy.length && entry.family !== 'ocr' ? ' · not used' : ''}`));
     const tags = makeElement('div', 'model-tags');
     for (const tag of entry.tags) tags.append(makeElement('span', 'model-tag', MODEL_TAG_LABELS[tag] || tag));
     for (const feature of entry.usedBy) tags.append(makeElement('span', 'model-tag used', `Used by ${feature}`));
     row.append(head, tags);
     if (entry.note) row.append(makeElement('p', 'setting-hint', entry.note));
-    if (!entry.installed && entry.family === 'ollama') {
-      const install = makeElement('button', '', 'Install');
-      install.type = 'button';
-      install.addEventListener('click', () => void installModel(entry.name, entry.tags[0]));
-      row.append(install);
+    // This page installs and removes; it never changes what a feature uses.
+    const install = !entry.installed && (entry.family === 'ollama' || entry.family === 'vosk' || (entry.family === 'whisper' && DICTATION_WHISPER.includes(entry.id)));
+    if (install) {
+      const button = makeElement('button', '', 'Install');
+      button.type = 'button';
+      button.addEventListener('click', () => void installRegistryModel(entry));
+      row.append(button);
+    } else if (entry.installed && !entry.usedBy.length && (entry.family === 'ollama' || entry.family === 'whisper')) {
+      const button = makeElement('button', 'quiet', 'Remove');
+      button.type = 'button';
+      button.addEventListener('click', () => void removeRegistryModel(entry));
+      row.append(button);
     }
     return row;
   });
@@ -1035,6 +1191,48 @@ function renderModelFilters() {
 }
 
 let modelPullTimer = null;
+
+async function installRegistryModel(entry) {
+  const status = node('model-install-status');
+  try {
+    if (entry.family === 'ollama') { await installModel(entry.name, entry.tags[0]); return; }
+    if (entry.family === 'vosk') {
+      status.textContent = 'Choose the official Vosk files to install…';
+      await hostInvoke('plugin:phorminx-host|host_install_vosk', {select: false});
+    } else {
+      status.textContent = `Downloading and verifying ${SPEECH_LABELS[entry.id] || entry.name}…`;
+      await hostInvoke('host_install_whisper_model', {manifestId: entry.id});
+    }
+    watchSpeechInstall();
+  } catch (error) { status.textContent = String(error); }
+}
+
+// Speech installs report through the app notice; refresh the list when done.
+let speechInstallTimer = null;
+function watchSpeechInstall() {
+  clearInterval(speechInstallTimer);
+  let rounds = 0;
+  speechInstallTimer = setInterval(async () => {
+    rounds += 1;
+    const notice = node('status').textContent;
+    if (/Model download: \d+%/.test(notice)) node('model-install-status').textContent = notice.replace('Model download', 'Downloading');
+    if (/downloaded and verified|installed and verified|failed/i.test(notice) || rounds > 1800) {
+      clearInterval(speechInstallTimer);
+      node('model-install-status').textContent = notice;
+      await window.PhorminxModels?.refresh();
+    }
+  }, 1000);
+}
+
+async function removeRegistryModel(entry) {
+  const name = entry.family === 'whisper' ? SPEECH_LABELS[entry.id] || entry.name : entry.name;
+  if (!window.confirm(`Remove ${name} from this computer? You can install it again later.`)) return;
+  const status = node('model-install-status');
+  try {
+    status.textContent = await hostInvoke('models_remove', {family: entry.family, name: entry.name});
+    await window.PhorminxModels?.refresh();
+  } catch (error) { status.textContent = String(error); }
+}
 
 async function installModel(name, expected) {
   const status = node('model-install-status');
@@ -1062,7 +1260,13 @@ if (window.PhorminxModels) {
   PhorminxModels.attach('translation-model', {kind: 'language', empty: 'Choose an installed model'});
   PhorminxModels.attach('action-model', {kind: 'language', empty: 'Choose a model'});
   node('provider-kind').addEventListener('change', () => answer?.render());
-  document.addEventListener('phorminx:models', (event) => { renderRegistry(event.detail); benchmarksView?.redraw(); });
+  document.addEventListener('phorminx:models', (event) => {
+    renderRegistry(event.detail);
+    benchmarksView?.redraw();
+    if (appView && !modelsDirty) renderSpeechChoices(appView);
+  });
+  PhorminxModels.attach('meeting-cleanup-model', {kind: 'language', empty: 'Same as dictation formatting'});
+  for (const button of document.querySelectorAll('[data-models-settings]')) button.addEventListener('click', () => { showRoute('settings'); showSettingsTab('models'); });
   node('model-search').addEventListener('input', () => renderRegistry(PhorminxModels.entries()));
   node('model-install-form').addEventListener('submit', (event) => {
     event.preventDefault();

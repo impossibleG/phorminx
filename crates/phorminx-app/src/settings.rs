@@ -37,6 +37,8 @@ pub struct Settings {
     pub appearance: AppearanceSettings,
     #[serde(default)]
     pub search: SearchSettings,
+    #[serde(default)]
+    pub meetings: MeetingSettings,
     /// What this build could not read, kept so a save does not lose it.
     #[serde(skip)]
     pub preserved: PreservedSettings,
@@ -58,6 +60,7 @@ impl Default for Settings {
             search: SearchSettings {
                 embedding_model: Some("nomic-embed-text:latest".to_owned()),
             },
+            meetings: MeetingSettings::default(),
             preserved: PreservedSettings::default(),
         }
     }
@@ -415,6 +418,50 @@ impl Default for InteractionSettings {
 #[serde(default)]
 pub struct SearchSettings {
     pub embedding_model: Option<String>,
+}
+
+/// Meetings: which speech model the live transcript uses, and what happens
+/// after Finish. Model choices are made in Settings › Models.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingSettings {
+    /// The live transcript's speech model: empty for the same as dictation,
+    /// `instant` for Vosk, or a Whisper manifest id.
+    pub live_speech: String,
+    /// Run the whole recording again after Finish, for a final transcript.
+    pub final_transcript: bool,
+    /// The Whisper manifest id the final transcript uses.
+    pub final_model: String,
+    /// Let a local language model correct garbled words in the final transcript.
+    pub fix_unclear_words: bool,
+    /// The local model that fixes unclear words; empty for the formatting model.
+    pub cleanup_model: String,
+    #[serde(deserialize_with = "lenient")]
+    pub keep_recording: RecordingRetention,
+}
+
+impl Default for MeetingSettings {
+    fn default() -> Self {
+        Self {
+            live_speech: String::new(),
+            final_transcript: true,
+            final_model: "whisper-large-v3-turbo-q8-0".to_owned(),
+            fix_unclear_words: true,
+            cleanup_model: String::new(),
+            keep_recording: RecordingRetention::AfterFinal,
+        }
+    }
+}
+
+/// How long a meeting's encrypted recording is kept.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingRetention {
+    /// Deleted once the final transcript is done (or right away without one).
+    #[default]
+    AfterFinal,
+    ThirtyDays,
+    UntilDeleted,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

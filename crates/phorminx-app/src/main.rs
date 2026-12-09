@@ -2648,6 +2648,22 @@ fn poll_shell_events(
                         }
                     }
                 }
+                Ok(ProductShellEvent::InstallVoskOnly) => match install_verified_vosk_assets(settings_store) {
+                    Ok(Some((runtime_path, model_path))) => {
+                        settings.recognition.instant_runtime_path = runtime_path;
+                        settings.recognition.instant_model_path = model_path;
+                        settings_store
+                            .save(settings)
+                            .context("failed to save verified Vosk asset paths")?;
+                        let _ = shell.send(ProductShellControl::VoskInstalled);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        let _ = shell.send(ProductShellControl::VoskInstallFailed(format!(
+                            "Verified Vosk import failed: {error}"
+                        )));
+                    }
+                },
                 Ok(ProductShellEvent::CancelWhisperModelDownload) => {
                     if let Some(download) = model_download.as_ref() {
                         download.cancel();

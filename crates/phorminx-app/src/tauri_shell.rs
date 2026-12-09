@@ -60,6 +60,8 @@ struct HostState {
     library: Mutex<Option<LibrarySearchWorker>>,
     library_generation: AtomicU64,
     route: Mutex<UiRoute>,
+    /// A Whisper model the Models page is installing without selecting it.
+    install_only: Mutex<Option<AccurateModelVariant>>,
     status: Mutex<UiRuntimeStatus>,
     notice: Mutex<String>,
     review: Mutex<ReviewPanel>,
@@ -378,6 +380,7 @@ fn host_save_dictation_settings(
     lifecycle: String,
     custom_instructions: Option<String>,
     passes: Option<u8>,
+    whisper: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
     let mode = match mode.as_str() {
@@ -416,6 +419,24 @@ fn host_save_dictation_settings(
         .settings()
         .clone();
     candidate.recognition.mode = mode;
+    // Settings › Models › Dictation: an installed pinned Whisper model. The
+    // bridge verifies the file before saving.
+    if let Some(id) = whisper.filter(|id| !id.is_empty()) {
+        let variant = AccurateModelVariant::from_manifest_id(&id)
+            .ok_or("Choose a supported Whisper model.")?;
+        let spec = crate::model::model_for_variant(variant).map_err(|error| error.to_string())?;
+        let path = std::path::PathBuf::from("models").join(&spec.file_name);
+        if !state.store.resolve_model_path(&path).is_file() {
+            return Err(format!(
+                "{} is not installed. Install it on the Models page first.",
+                spec.file_name
+            ));
+        }
+        if candidate.recognition.accurate_model != variant {
+            candidate.recognition.model_path = path;
+            candidate.recognition.accurate_model = variant;
+        }
+    }
     candidate.recognition.accurate_backend = backend;
     candidate.recognition.microphone = match microphone.filter(|name| !name.trim().is_empty()) {
         Some(name) => {
@@ -494,6 +515,49 @@ fn host_save_privacy_settings(
     candidate.search.embedding_model = embedding_model;
     candidate.startup.launch_at_login = launch_at_login;
     candidate.interaction.direct_dictation_shortcut = direct_shortcut;
+    state.execute(UiCommand::SaveSettings(candidate))
+}
+
+/// Settings › Models and Settings › Meetings: the live transcript's speech
+/// model and what happens after Finish.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+fn host_save_meeting_settings(
+    live_speech: String,
+    final_transcript: bool,
+    final_model: String,
+    fix_unclear_words: bool,
+    cleanup_model: String,
+    keep_recording: String,
+    state: State<'_, HostState>,
+) -> Result<(), String> {
+    let pinned = crate::model::pinned_models().map_err(|error| error.to_string())?;
+    let known = |id: &str| pinned.iter().any(|spec| spec.id == id);
+    if !(live_speech.is_empty() || live_speech == "instant" || known(&live_speech)) {
+        return Err("Choose a supported speech model for meetings.".into());
+    }
+    if !known(&final_model) {
+        return Err("Choose a supported speech model for the final transcript.".into());
+    }
+    let keep_recording = match keep_recording.as_str() {
+        "after-final" => crate::settings::RecordingRetention::AfterFinal,
+        "thirty-days" => crate::settings::RecordingRetention::ThirtyDays,
+        "until-deleted" => crate::settings::RecordingRetention::UntilDeleted,
+        _ => return Err("Choose how long to keep meeting recordings.".into()),
+    };
+    let mut candidate = state
+        .bridge
+        .lock()
+        .map_err(|_| "Settings are unavailable.")?
+        .settings()
+        .clone();
+    let meetings = &mut candidate.meetings;
+    meetings.live_speech = live_speech;
+    meetings.final_transcript = final_transcript;
+    meetings.final_model = final_model;
+    meetings.fix_unclear_words = fix_unclear_words;
+    meetings.cleanup_model = cleanup_model.trim().to_owned();
+    meetings.keep_recording = keep_recording;
     state.execute(UiCommand::SaveSettings(candidate))
 }
 
@@ -800,6 +864,15 @@ async fn models_registry(state: State<'_, HostState>) -> Result<Vec<crate::model
         .map_err(|_| "The model list could not be read.".to_owned())
 }
 
+/// Removes a model no feature uses (the Models page's Remove).
+#[tauri::command]
+async fn models_remove(family: String, name: String, state: State<'_, HostState>) -> Result<String, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::model_registry::remove(&store, &family, &name))
+        .await
+        .map_err(|_| "The model could not be removed.".to_owned())?
+}
+
 /// Installs an Ollama model by exact name; `expected` is the kind needed.
 #[tauri::command]
 fn models_pull(name: String, expected: Option<String>) -> Result<crate::model_registry::PullView, String> {
@@ -1068,17 +1141,45 @@ fn host_select_whisper_model(
 ) -> Result<(), String> {
     let variant = AccurateModelVariant::from_manifest_id(&manifest_id)
         .ok_or("Choose a supported Whisper model.")?;
+    if let Ok(mut pending) = state.install_only.lock() {
+        *pending = None;
+    }
     state
         .events
         .send(ProductShellEvent::ChangeWhisperModel(variant))
         .map_err(|_| "The model manager is unavailable.".into())
 }
 
+/// Settings › Models chooses Instant (select) or the Models page only
+/// installs it (no select).
 #[tauri::command(async)]
-fn host_install_vosk(state: State<'_, HostState>) -> Result<(), String> {
+fn host_install_vosk(select: Option<bool>, state: State<'_, HostState>) -> Result<(), String> {
     state
         .events
-        .send(ProductShellEvent::InstallVerifiedVoskAssets)
+        .send(if select.unwrap_or(true) {
+            ProductShellEvent::InstallVerifiedVoskAssets
+        } else {
+            ProductShellEvent::InstallVoskOnly
+        })
+        .map_err(|_| "The model manager is unavailable.".into())
+}
+
+/// The Models page: download and verify a Whisper model without changing
+/// what dictation uses.
+#[tauri::command(async)]
+fn host_install_whisper_model(
+    manifest_id: String,
+    state: State<'_, HostState>,
+) -> Result<(), String> {
+    let variant = AccurateModelVariant::from_manifest_id(&manifest_id)
+        .ok_or("Choose a supported Whisper model.")?;
+    *state
+        .install_only
+        .lock()
+        .map_err(|_| "The model manager is unavailable.")? = Some(variant);
+    state
+        .events
+        .send(ProductShellEvent::ChangeWhisperModel(variant))
         .map_err(|_| "The model manager is unavailable.".into())
 }
 
@@ -1455,6 +1556,7 @@ fn run_shell(
         library: Mutex::new(library),
         library_generation: AtomicU64::new(0),
         route: Mutex::new(initial_route),
+        install_only: Mutex::new(None),
         status: Mutex::new(initial_status),
         notice: Mutex::new(String::new()),
         review: Mutex::new(ReviewPanel::default()),
@@ -1546,6 +1648,7 @@ fn run_shell(
             host_custom_instructions,
             host_save_dictation_settings,
             host_save_privacy_settings,
+            host_save_meeting_settings,
             host_save_lexicon,
             host_delete_lexicon,
             host_profile_detail,
@@ -1575,6 +1678,8 @@ fn run_shell(
             host_action,
             host_select_whisper_model,
             host_install_vosk,
+            host_install_whisper_model,
+            models_remove,
             feedback_snapshot,
             feedback_update,
             feedback_action,
@@ -1833,6 +1938,15 @@ fn control_loop(
             ProductShellControl::ModelDownloadProgress(percent) => {
                 host.notice(&format!("Model download: {percent}%"))
             }
+            ProductShellControl::ModelDownloaded { variant, .. }
+                if host
+                    .install_only
+                    .lock()
+                    .map(|mut pending| pending.take() == Some(variant))
+                    .unwrap_or(false) =>
+            {
+                host.notice("Model downloaded and verified.");
+            }
             ProductShellControl::ModelDownloaded { path, variant } => {
                 let candidate = host.bridge.lock().ok().map(|bridge| {
                     let mut candidate = bridge.settings().clone();
@@ -1852,6 +1966,7 @@ fn control_loop(
             }
             ProductShellControl::ModelDownloadFailed => host.notice("Model download failed."),
             ProductShellControl::VoskInstallFailed(_) => host.notice("Vosk installation failed."),
+            ProductShellControl::VoskInstalled => host.notice("Vosk is installed and verified."),
             ProductShellControl::ActivationBlocked(_) => {
                 host.notice("That action is unavailable right now.")
             }

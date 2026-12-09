@@ -1255,6 +1255,27 @@ impl Host {
             .load()
             .map_err(|_| "Recording settings could not be loaded.")?;
         let mut recognition = settings.recognition;
+        // Settings › Models › "Meetings, live": the same as dictation unless
+        // another installed speech model is chosen.
+        match settings.meetings.live_speech.as_str() {
+            "" => {}
+            "instant" => recognition.mode = crate::settings::RecognitionMode::Instant,
+            id => {
+                let chosen = crate::model::pinned_models()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|spec| spec.id == id)
+                    .map(|spec| std::path::PathBuf::from("models").join(spec.file_name))
+                    .filter(|path| self.store.resolve_model_path(path).is_file());
+                if let Some(path) = chosen {
+                    recognition.mode = crate::settings::RecognitionMode::Accurate;
+                    recognition.model_path = path;
+                    recognition.accurate_model =
+                        crate::settings::AccurateModelVariant::from_manifest_id(id)
+                            .unwrap_or_default();
+                }
+            }
+        }
         recognition.model_path = self.store.resolve_model_path(&recognition.model_path);
         recognition.instant_model_path = self
             .store

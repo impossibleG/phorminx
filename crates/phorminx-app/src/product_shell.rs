@@ -63,6 +63,8 @@ pub enum ProductShellControl {
     },
     ModelDownloadFailed,
     VoskInstallFailed(String),
+    /// Vosk was installed without being selected.
+    VoskInstalled,
     ActivationBlocked(String),
     /// Opens the review panel for the last dictation.
     OpenReview(Box<crate::review::ReviewSeed>),
@@ -96,6 +98,9 @@ pub enum ProductShellEvent {
     ShortcutCapture(bool),
     ChangeWhisperModel(AccurateModelVariant),
     InstallVerifiedVoskAssets,
+    /// Install the Vosk assets without switching dictation to Instant
+    /// (the Models page only installs; Settings › Models chooses).
+    InstallVoskOnly,
     CancelWhisperModelDownload,
     RuntimeReloadRequested(UiMutation),
     ApplyLaunchAtLogin(bool),
@@ -2163,6 +2168,7 @@ impl eframe::App for ProductShellApp {
                     self.set_error(message);
                     self.refresh();
                 }
+                ProductShellControl::VoskInstalled => self.refresh(),
                 ProductShellControl::ActivationBlocked(message) => {
                     self.set_error(message);
                     self.refresh();
