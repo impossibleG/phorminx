@@ -17,7 +17,11 @@ let customInstructionsLoaded = false;
 let historyGeneration = null;
 let historyHits = null;
 let historySearchTimer = null;
+// The meeting assistant has two owners: its provider is set in Settings ›
+// Models and its default instructions in Settings › Meetings. Each has its own
+// unsaved flag, so one tab's save never saves the other tab's edits.
 let providerDirty = false;
+let presetDirty = false;
 let modelsDirty = false;
 let meetingsDirty = false;
 let historyMode = 'exact';
@@ -794,12 +798,12 @@ async function refreshProvider() {
   if (!hostInvoke) return;
   try {
     const provider = await hostInvoke('meeting_provider');
+    if (!presetDirty) node('provider-preset').value = provider.preset;
     if (providerDirty) return;
     node('provider-kind').value = provider.kind;
     node('provider-model').value = provider.model;
     node('provider-fallback').value = provider.fallbackModel;
     node('provider-endpoint').value = provider.endpoint;
-    node('provider-preset').value = provider.preset;
     node('provider-key').value = '';
     node('provider-key').placeholder = provider.hasCredential ? 'Saved key retained when blank' : 'Optional for local Ollama';
     node('provider-clear-key').checked = false;
@@ -1147,14 +1151,18 @@ document.addEventListener('keydown', (event) => {
   closePerAppRules(true);
 });
 for (const fields of document.querySelectorAll('.provider-fields')) {
-  fields.addEventListener('input', () => { providerDirty = true; });
-  fields.addEventListener('change', () => { providerDirty = true; });
+  fields.addEventListener('input', () => { presetDirty = true; });
+  fields.addEventListener('change', () => { presetDirty = true; });
+}
+for (const id of ['provider-kind', 'provider-model', 'provider-fallback', 'provider-endpoint', 'provider-key', 'provider-clear-key']) {
+  node(id).addEventListener('input', () => { providerDirty = true; });
+  node(id).addEventListener('change', () => { providerDirty = true; });
 }
 // The assistant's provider fields are in Settings › Models and its
-// instructions in Settings › Meetings; both save buttons call this.
-async function saveProviderSettings() {
+// instructions in Settings › Meetings. Each tab saves only its own part.
+async function saveProviderSettings({provider = false, preset = false} = {}) {
     const before = await hostInvoke('meeting_provider');
-    await hostInvoke('meeting_save_provider', {provider: {
+    await hostInvoke('meeting_save_provider', {provider: SettingsLayoutLogic.providerPayload(before, {
       kind: node('provider-kind').value,
       model: node('provider-model').value.trim(),
       fallbackModel: node('provider-fallback').value.trim(),
@@ -1162,7 +1170,7 @@ async function saveProviderSettings() {
       apiKey: node('provider-key').value,
       clearCredential: node('provider-clear-key').checked,
       preset: node('provider-preset').value,
-    }});
+    }, {provider, preset})});
     let saved = false;
     for (let attempt = 0; attempt < 25; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 120));
@@ -1173,7 +1181,8 @@ async function saveProviderSettings() {
       const meeting = await hostInvoke('meeting_snapshot', {since: null});
       throw new Error(meeting?.notice || 'Assistant settings were not confirmed.');
     }
-    providerDirty = false;
+    if (provider) providerDirty = false;
+    if (preset) presetDirty = false;
     await refreshProvider();
 }
 node('setup-consent').addEventListener('close', () => {
@@ -1434,7 +1443,7 @@ node('models-save').addEventListener('click', async () => {
       });
     }
     if (typeof saveMeetingTranslation === 'function') await saveMeetingTranslation({onlyIfChanged: true});
-    if (providerDirty) await saveProviderSettings();
+    if (providerDirty) await saveProviderSettings({provider: true});
     modelsDirty = false;
     result.textContent = 'Saved.';
     await refreshApp();
@@ -1447,7 +1456,7 @@ node('meetings-save').addEventListener('click', async () => {
     if (typeof saveMeetingDevices === 'function') await saveMeetingDevices({onlyIfChanged: true});
     await saveMeetingPrefs({keepSavedModels: modelsDirty});
     if (typeof saveMeetingTranslation === 'function') await saveMeetingTranslation({onlyIfChanged: true});
-    if (providerDirty) await saveProviderSettings();
+    if (presetDirty) await saveProviderSettings({preset: true});
     meetingsDirty = false;
     SettingsSaveBars.saved('meetings');
     remindUnsavedModels();

@@ -42,4 +42,21 @@ assert.match(failed.detail, /^GitHub could not be reached\. Last checked today a
 assert.equal(logic.updateStatus({...base, configured: false}, now).state, 'idle');
 assert.equal(logic.updateStatus({...base, configured: false}, now).title, 'Updates are off in this build');
 
+// Meetings saves only its instructions; Models saves only the provider.
+const savedProvider = {kind: 'ollama', model: 'llama3.2:3b', fallbackModel: '', endpoint: 'http://127.0.0.1:11434', preset: 'Saved instructions'};
+const formProvider = {kind: 'ollama', model: 'qwen2.5:7b', fallbackModel: 'llama3.2:3b', endpoint: 'http://127.0.0.1:11434', apiKey: 'typed', clearCredential: true, preset: 'New instructions'};
+const meetingsOnly = logic.providerPayload(savedProvider, formProvider, {preset: true});
+assert.equal(meetingsOnly.preset, 'New instructions');
+assert.equal(meetingsOnly.model, 'llama3.2:3b', 'a pending Models choice is not saved by Meetings');
+assert.equal(meetingsOnly.fallbackModel, '');
+assert.equal(meetingsOnly.apiKey, '', 'a blank key keeps the saved key');
+assert.equal(meetingsOnly.clearCredential, false);
+const modelsOnly = logic.providerPayload(savedProvider, formProvider, {provider: true});
+assert.equal(modelsOnly.model, 'qwen2.5:7b');
+assert.equal(modelsOnly.apiKey, 'typed');
+assert.equal(modelsOnly.clearCredential, true);
+assert.equal(modelsOnly.preset, 'Saved instructions', 'unsaved Meetings instructions are not saved by Models');
+const both = logic.providerPayload(savedProvider, formProvider, {provider: true, preset: true});
+assert.deepEqual([both.model, both.preset], ['qwen2.5:7b', 'New instructions']);
+
 console.log('settings-layout tests passed');

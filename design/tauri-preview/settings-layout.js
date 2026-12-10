@@ -68,6 +68,24 @@
       if (view.lastSuccessfulCheck) return {state: 'current', title: 'Up to date', detail: checked};
       return {state: 'idle', title: 'Not checked yet', detail: view.dailyChecks ? 'Phorminx checks GitHub Releases once a day.' : 'Press Check now to look for a new release.'};
     },
+
+    /** The meeting assistant is saved in one call, but its parts belong to two
+     *  tabs: the provider (kind, model, fallback, endpoint, key) to Models and
+     *  the default instructions to Meetings. Each tab sends only its own part;
+     *  the other part is sent as last saved, so one tab's save never saves the
+     *  other's unsaved edits. A blank key keeps the saved key. */
+    providerPayload(saved, form, {provider = false, preset = false} = {}) {
+      const keep = saved || {};
+      return {
+        kind: provider ? form.kind : keep.kind,
+        model: provider ? form.model : keep.model,
+        fallbackModel: provider ? form.fallbackModel : keep.fallbackModel,
+        endpoint: provider ? form.endpoint : keep.endpoint,
+        apiKey: provider ? form.apiKey : '',
+        clearCredential: provider ? Boolean(form.clearCredential) : false,
+        preset: preset ? form.preset : keep.preset,
+      };
+    },
   };
 
   window.SettingsLayoutLogic = SettingsLayoutLogic;
