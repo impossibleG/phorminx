@@ -1045,6 +1045,17 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) -> bool {
         .is_some_and(|host| host.events.send(ProductShellEvent::QuitRequested).is_ok())
 }
 
+/// The sidebar's Stop button: quits Phorminx the same way the tray's Quit does.
+/// The page asks "Are you sure?" first and warns when a meeting is recording.
+#[tauri::command]
+fn host_quit(app: tauri::AppHandle) -> Result<(), String> {
+    if request_quit(&app) {
+        Ok(())
+    } else {
+        Err("Phorminx could not stop. Quit it from its tray icon instead.".into())
+    }
+}
+
 /// Restart Phorminx the way saving settings does.
 pub(crate) fn request_settings_restart(app: &tauri::AppHandle) {
     if let Some(host) = app.try_state::<HostState>() {
@@ -1671,6 +1682,7 @@ fn run_shell(
             host_library_search,
             host_library_update,
             host_select_route,
+            host_quit,
             host_save_preferences,
             host_custom_instructions,
             host_save_dictation_settings,

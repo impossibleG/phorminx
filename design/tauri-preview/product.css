@@ -484,3 +484,28 @@ main .saved-tabs button.active{background:#2a3135;color:#e8e5dd}
 .assistant-card .assistant-side.setting-form{display:flex;flex-direction:column;gap:12px;grid-template-columns:none}
 #models-form .memory-row .primary,.assistant-side .primary{background:#c69767;color:#0e1113;border-color:#c69767;font-weight:600;padding:9px 18px;font-size:12px}
 :root[data-theme="light"] #models-form .memory-row .primary,:root[data-theme="light"] .assistant-side .primary{background:#815026;color:#fff;border-color:#815026}
+/* Sidebar Stop: a faded power icon pinned to the bottom. */
+.side .app-stop{margin-top:auto;align-self:flex-start;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-left:0;background:transparent;color:#858c90;opacity:.4;border-radius:4px}
+.side .app-stop:hover,.side .app-stop:focus-visible,.side .app-stop[aria-expanded="true"]{opacity:.85;background:transparent;color:#a8adb0}
+.app-stop-panel{position:fixed;z-index:40;width:250px;padding:14px 16px;border:1px solid #394046;border-radius:6px;background:#171b1e;color:#e8e5dd;box-shadow:0 12px 40px #0008;font-size:12px}
+.app-stop-panel[hidden]{display:none}
+.app-stop-panel strong{font-weight:600}
+.app-stop-panel p{margin:6px 0 12px;color:#a8adb0;line-height:1.5}
+.app-stop-confirm{width:min(420px,calc(100vw - 36px));border:1px solid #485055;border-radius:5px;background:#171b1e;color:#e8e5dd;padding:25px;box-shadow:0 18px 65px #0008}
+.app-stop-confirm::backdrop{background:#0009}
+.app-stop-confirm small{color:#c69767;letter-spacing:.12em;font-size:9px}
+.app-stop-confirm h2{font-size:20px;font-weight:500;margin:8px 0 10px}
+.app-stop-confirm p{font-size:12px;line-height:1.5;color:#a8adb0}
+.reinstall-card{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:16px}
+.reinstall-card h2{margin-bottom:8px}
+.reinstall-card p{max-width:66ch;margin:0}
+.reinstall-card button{flex:none}
+:root[data-theme="light"] .side .app-stop{color:#51565a}
+:root[data-theme="light"] .app-stop-panel,:root[data-theme="light"] .app-stop-confirm{background:#eae7e0;color:#202326;border-color:#b9b7b0}
+:root[data-theme="light"] .app-stop-panel p,:root[data-theme="light"] .app-stop-confirm p{color:#555b60}
+:root[data-theme="light"] .app-stop-confirm .dialog-actions .primary{background:#815026;border-color:#815026;color:#fff}
+.repair-progress{height:5px;margin-top:8px;border-radius:3px;background:#2a3034;overflow:hidden}
+.repair-progress[hidden]{display:none}
+.repair-progress span{display:block;height:100%;width:0;background:#c69767;transition:width .3s}
+:root[data-theme="light"] .repair-progress{background:#d8d5ce}
+:root[data-theme="light"] .repair-progress span{background:#815026}

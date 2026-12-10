@@ -219,7 +219,7 @@ fn run() -> Result<()> {
             #[cfg(feature = "desktop")]
             show_error_dialog(
                 "Phorminx is already open",
-                "Use \"Reinstall Phorminx\" at the bottom of the Phorminx sidebar, or quit Phorminx from its tray icon and open Repair Phorminx again.",
+                "Use \"Reinstall Phorminx\" in Setup & repair in Phorminx, or quit Phorminx from its tray icon and open Repair Phorminx again.",
             );
             return Ok(());
         }

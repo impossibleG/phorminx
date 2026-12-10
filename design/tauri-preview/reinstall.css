@@ -14,7 +14,6 @@
 .reinstall-bar span{display:block;height:100%;width:0;background:#c69767;transition:width .3s}
 .reinstall-dialog .dialog-actions .primary,#reinstall-banner .primary{background:#c69767;color:#0e1113;border-color:#c69767}
 .reinstall-dialog .dialog-actions [hidden]{display:none}
-.side .reinstall-open{margin-top:6px;color:#858c90;font-size:11px}
 .reinstall-backups{margin-top:14px;font-size:12px;color:#a8adb0}
 .reinstall-backups summary{cursor:pointer}
 .reinstall-backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #30363b}
@@ -22,4 +21,3 @@ body[data-shell="reinstall"]{background:#101416;color:#e8e5dd;font:13px "Segoe U
 :root[data-theme="light"] .reinstall-dialog{background:#eae7e0;color:#202326;border-color:#b9b7b0}
 :root[data-theme="light"] .reinstall-dialog p,:root[data-theme="light"] .reinstall-note,:root[data-theme="light"] .reinstall-list{color:#555b60}
 :root[data-theme="light"] .reinstall-dialog .dialog-actions .primary,:root[data-theme="light"] #reinstall-banner .primary{background:#815026;border-color:#815026;color:#fff}
-:root[data-theme="light"] .side .reinstall-open{color:#51565a}

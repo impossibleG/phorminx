@@ -43,8 +43,9 @@ function showRoute(route, persist = true) {
   for (const section of document.querySelectorAll('main > .page')) section.hidden = section !== page;
   for (const button of document.querySelectorAll('.side [data-route]')) {
     const belongsToMeetings = ['live', 'upcoming', 'saved', 'meeting-settings'].includes(route) && button.dataset.route === 'live';
+    const belongsToModels = route === 'benchmarks' && button.dataset.route === 'models';
     const editorParent = route === 'action-editor' && button.dataset.route === 'actions' || route === 'lexicon-editor' && button.dataset.route === 'lexicon' || route === 'profile-editor' && button.dataset.route === 'profiles';
-    button.classList.toggle('active', button.dataset.route === route || belongsToMeetings || editorParent);
+    button.classList.toggle('active', button.dataset.route === route || belongsToMeetings || belongsToModels || editorParent);
   }
   for (const button of document.querySelectorAll('.meeting-tabs [data-route]')) {
     const active = button.dataset.route === route;
@@ -524,20 +525,71 @@ function renderRepair(items) {
     const text = makeElement('div', 'repair-text');
     text.append(makeElement('small', '', item.workflow.toUpperCase()), makeElement('strong', '', item.label), makeElement('span', '', item.detail));
     row.append(badge, text);
-    if (item.fix) {
-      const fix = makeElement('button', '', item.fix === 'setup' ? 'Run setup again' : item.fix === 'ocr' ? 'Install' : 'Open Models');
+    // Screenshot text recognition has one row here; its download shows in the row.
+    if (item.fix === 'ocr') {
+      if (item.state !== 'ok') row.append(ocrRepairButton(row));
+    } else if (item.fix) {
+      const fix = makeElement('button', '', item.fix === 'setup' ? 'Run setup again' : 'Open Models');
       fix.type = 'button';
       fix.addEventListener('click', () => {
         if (item.fix === 'setup') node('bootstrap-consent').showModal();
-        else if (item.fix === 'models') showRoute('models');
-        else void hostInvoke('investigation_models', {kind: 'install'})
-          .then(() => { node('repair-status').textContent = 'Downloading the screenshot text models…'; })
-          .catch((error) => { node('repair-status').textContent = String(error); });
+        else showRoute('models');
       });
       row.append(fix);
     }
     list.append(row);
   }
+}
+
+let ocrRepairTimer = null;
+
+function ocrRepairButton(row) {
+  const fix = makeElement('button', '', 'Install');
+  fix.type = 'button';
+  const detail = row.querySelector('.repair-text span');
+  const bar = makeElement('div', 'repair-progress');
+  bar.hidden = true;
+  bar.append(makeElement('span'));
+  row.querySelector('.repair-text').append(bar);
+  const show = (ocr) => {
+    const percent = Math.round(100 * ocr.downloadedBytes / Math.max(1, ocr.totalBytes));
+    fix.disabled = true;
+    fix.textContent = 'Downloading…';
+    detail.textContent = `Downloading and verifying the screenshot text models… ${percent}%`;
+    bar.hidden = false;
+    bar.firstElementChild.style.width = `${percent}%`;
+  };
+  const watch = () => {
+    clearInterval(ocrRepairTimer);
+    let rounds = 0;
+    ocrRepairTimer = setInterval(async () => {
+      rounds += 1;
+      try {
+        const ocr = (await hostInvoke('investigation_overview'))?.ocr;
+        if (ocr?.state === 'downloading' && rounds <= 1800) { show(ocr); return; }
+        clearInterval(ocrRepairTimer);
+        if (ocr?.state === 'failed') node('repair-status').textContent = ocr.message;
+        void refreshRepair();
+        void window.PhorminxModels?.refresh();
+      } catch (error) { clearInterval(ocrRepairTimer); node('repair-status').textContent = String(error); }
+    }, 1000);
+  };
+  fix.addEventListener('click', async () => {
+    fix.disabled = true;
+    try {
+      await hostInvoke('investigation_models', {kind: 'install'});
+      show({downloadedBytes: 0, totalBytes: 1});
+      watch();
+    } catch (error) {
+      fix.disabled = false;
+      node('repair-status').textContent = String(error);
+    }
+  });
+  // A download started elsewhere (Models page) keeps showing here.
+  void hostInvoke('investigation_overview').then((overview) => {
+    if (overview?.ocr?.state === 'downloading') { show(overview.ocr); watch(); }
+  }).catch(() => {});
+  return fix;
 }
 
 async function refreshSetup() {
