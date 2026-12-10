@@ -1,0 +1,182 @@
+/* The shared list (layout round 3): one look for every list in Phorminx.
+   Coexisting lists (.co) sit beside their content and can hide with ‹;
+   full lists (.lc.full) fill the page and open each item's own page. */
+:root{
+  --lc-bg:#111517;--lc-line:#30363b;--lc-hover:#1a1f22;--lc-active:#22282c;--lc-accent:#c69767;--lc-on-accent:#0e1113;
+  --lc-text:#e8e5dd;--lc-soft:#a8adb0;--lc-muted:#858c90;--lc-kicker:#c69767;
+  --lc-input:#101416;--lc-input-line:#394046;--lc-panel:#1d2225;--lc-panel-line:#394046;--lc-shadow:0 14px 36px rgba(0,0,0,.5);
+  --lc-ok:#8fb593;--lc-warn:#d2a676;--lc-bad:#e5484d;--lc-badge-bg:rgba(198,151,103,.14);--lc-badge-text:#ecd6bf;
+  --lc-seg:#1a2023;--lc-seg-on:#2a3135;--lc-others:#c69767}
+:root[data-theme="light"]{
+  --lc-bg:#f7f5f0;--lc-line:#b9b7b0;--lc-hover:#efebe3;--lc-active:#eae7e0;--lc-accent:#815026;--lc-on-accent:#fff;
+  --lc-text:#202326;--lc-soft:#555b60;--lc-muted:#72777b;--lc-kicker:#c69767;
+  --lc-input:#f7f5f0;--lc-input-line:#a5a39d;--lc-panel:#fbfaf7;--lc-panel-line:#b9b7b0;--lc-shadow:0 14px 36px rgba(60,50,40,.22);
+  --lc-ok:#4d7a53;--lc-warn:#8a5a2b;--lc-bad:#b4433b;--lc-badge-bg:rgba(129,80,38,.10);--lc-badge-text:#6b4220;
+  --lc-seg:#e4e1da;--lc-seg-on:#f7f5f0;--lc-others:#8a5a2b}
+
+.lc{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--lc-bg);color:var(--lc-text)}
+.lc[hidden]{display:none}
+.lc.full{border:1px solid var(--lc-line);margin-top:16px;flex:1}
+.lc-top{display:flex;align-items:center;gap:6px;padding:12px;flex:none}
+.lc.full .lc-top{max-width:520px}
+.lc-search{position:relative;flex:1;min-width:0}
+:root .lc .lc-search > input{display:block;width:100%;box-sizing:border-box;background:var(--lc-input);color:var(--lc-text);border:1px solid var(--lc-input-line);border-radius:6px;padding:9px 10px;font-size:12px;min-height:0}
+:root .lc .lc-search > input::placeholder{color:var(--lc-muted)}
+:root .lc .lc-search.has-filter > input{padding-right:40px}
+:root .lc .lc-search > button.lc-filter{position:absolute;top:4px;right:4px;width:30px;height:26px;min-height:0;display:grid;place-items:center;border:0;border-radius:4px;background:transparent;color:var(--lc-muted);padding:0;margin:0}
+:root .lc .lc-search > button.lc-filter:hover{color:var(--lc-text)}
+:root .lc .lc-search > button.lc-filter[aria-expanded="true"]{color:var(--lc-accent);background:var(--lc-hover)}
+.lc-filter i{position:absolute;top:0;right:0;min-width:13px;height:13px;border-radius:7px;background:var(--lc-accent);color:var(--lc-on-accent);font:600 8.5px/13px "Segoe UI",sans-serif;font-style:normal;text-align:center;padding:0 3px;box-sizing:border-box}
+.lc-filter i[hidden]{display:none}
+:root .lc .lc-top > button.lc-collapse,:root .co button.co-show[data-list-show]{flex:none;width:28px;height:28px;min-height:0;display:grid;place-items:center;border:0;background:transparent;color:var(--lc-muted);font-size:17px;line-height:1;border-radius:4px;padding:0;margin:0}
+:root .lc .lc-top > button.lc-collapse:hover,:root .co button.co-show[data-list-show]:hover{color:var(--lc-text);background:var(--lc-hover)}
+.lc-note{margin:0;padding:0 17px 10px;font-size:11px;line-height:1.45;color:var(--lc-muted)}
+.lc-note:empty,.lc-note[hidden]{display:none}
+.lc-note.bad{color:var(--lc-bad)}
+.lc-rows{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none}
+.lc-rows::-webkit-scrollbar{display:none;width:0;height:0}
+.lc-empty{margin:0;padding:6px 17px 18px;font-size:12px;line-height:1.5;color:var(--lc-muted)}
+
+/* Rows */
+.lr{position:relative;display:flex;align-items:center;gap:12px;padding:14px 17px;border-bottom:1px solid var(--lc-line);border-left:2px solid transparent;cursor:pointer;color:var(--lc-text)}
+.lr:hover{background:var(--lc-hover)}
+.lr.active{background:var(--lc-active);border-left-color:var(--lc-accent)}
+:root .lc .lr > button.lr-open{flex:1;min-width:0;display:flex;align-items:center;gap:12px;background:none;border:0;border-radius:0;padding:0;margin:0;min-height:0;color:inherit;text-align:left;font-size:inherit;cursor:pointer}
+:root .lc .lr > button.lr-open:focus-visible{outline:none}
+.lr:has(> .lr-open:focus-visible){outline:2px solid #c69767;outline-offset:-2px}
+.lr-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lr-main > small{display:block;margin:0;font-size:10px;color:var(--lc-muted);letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-main > strong{font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:8px;min-width:0;color:var(--lc-text)}
+.lr-main .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lr.dim .lr-main .t{color:var(--lc-soft)}
+.lr-status{display:block;font-size:10px;color:var(--lc-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-status.ok{color:var(--lc-ok)}.lr-status.warn{color:var(--lc-warn)}.lr-status.bad{color:var(--lc-bad)}
+.lr-open time{flex:none;font:10px ui-monospace,Consolas,monospace;color:var(--lc-muted)}
+.lr-chev{flex:none;width:12px;color:var(--lc-muted);font-size:18px;line-height:1;opacity:0}
+.lr:hover .lr-chev,.lr:focus-within .lr-chev{opacity:1;color:var(--lc-accent)}
+.lr-trail{flex:none;display:flex;align-items:center;gap:8px}
+:root .lc .lr-trail > button.lr-button{font-size:11px;padding:6px 10px;border-radius:4px;white-space:nowrap;background:var(--lc-input);border-color:var(--lc-input-line);color:var(--lc-text)}
+:root .lc .lr-trail > button.lr-round{flex:none;width:30px;height:30px;min-height:0;border-radius:15px;display:grid;place-items:center;border:1px solid var(--lc-input-line);background:var(--lc-input);color:var(--lc-soft);padding:0;margin:0}
+:root .lc .lr-trail > button.lr-round[aria-pressed="true"]{border-color:var(--lc-accent);color:var(--lc-accent)}
+:root .lc .lr-trail > button.lr-round:hover{border-color:var(--lc-accent);color:var(--lc-accent)}
+.lc-badge{flex:none;border:1px solid var(--lc-accent);border-radius:999px;color:var(--lc-badge-text);background:var(--lc-badge-bg);padding:0 7px;font-size:9.5px;font-weight:500;letter-spacing:.04em;line-height:1.6;white-space:nowrap}
+.lc-badge.off{border-color:var(--lc-input-line);color:var(--lc-muted);background:transparent}
+.lc-badge.bad{border-color:var(--lc-bad);color:var(--lc-bad);background:transparent}
+.lc-live{flex:none;width:8px;height:8px;border-radius:4px;background:#e5484d;box-shadow:0 0 0 3px rgba(229,72,77,.2)}
+
+/* Floating filter panel */
+.lc-panel{position:absolute;z-index:20;top:50px;left:12px;width:262px;background:var(--lc-panel);border:1px solid var(--lc-panel-line);border-radius:8px;box-shadow:var(--lc-shadow);padding:14px;display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--lc-text)}
+.lc-panel[hidden]{display:none}
+.lc-panel > small{font-size:9px;letter-spacing:.12em;color:var(--lc-kicker)}
+.lc-hint{margin:0;font-size:11.5px;line-height:1.5;color:var(--lc-soft)}
+.lc-seg{display:flex;gap:3px;background:var(--lc-seg);border-radius:6px;padding:3px;width:fit-content}
+:root .lc-panel .lc-seg.lc-seg > button{border:0;background:transparent;color:var(--lc-soft);padding:7px 14px;font-size:12px;border-radius:4px;min-height:0;margin:0}
+:root .lc-panel .lc-seg.lc-seg > button[aria-pressed="true"]{background:var(--lc-seg-on);color:var(--lc-text)}
+
+/* Coexisting: list beside its content */
+.co{position:relative;display:grid;grid-template-columns:300px minmax(0,1fr);gap:1px;background:var(--lc-line);border:1px solid var(--lc-line);margin-top:16px;flex:1;min-height:0;min-width:0}
+.co.collapsed{grid-template-columns:minmax(0,1fr)}
+.co.collapsed > .lc{display:none}
+.co > .pane,.co > .co-pane{position:relative;min-width:0;min-height:0}
+:root .co.co > .pane{background:var(--lc-bg)}
+:root .co button.co-show[data-list-show]{position:absolute;top:22px;left:12px;z-index:2}
+:root .co:not(.collapsed) button.co-show[data-list-show]{display:none}
+.co.collapsed .co-shift{padding-left:52px}
+@media(max-width:820px){.co{grid-template-columns:minmax(0,1fr)}.co > .lc{max-height:260px}}
+
+/* A checkbox drawn as a switch */
+.switch-row{display:flex!important;flex-direction:row!important;align-items:center;gap:10px!important;color:var(--lc-text)!important;font-size:12px!important;cursor:pointer}
+:root .switch-row > input.switch{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:34px;height:20px;min-height:0;border-radius:10px;background:var(--lc-input-line);border:0;margin:0;padding:0;cursor:pointer}
+:root .switch-row > input.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:7px;background:#e8e5dd;transition:left .15s}
+:root .switch-row > input.switch:checked{background:var(--lc-accent)}
+:root .switch-row > input.switch:checked::after{left:17px;background:var(--lc-on-accent)}
+:root .switch-row > input.switch:focus-visible{outline:2px solid #c69767;outline-offset:2px}
+
+/* History: what is known about the selected dictation */
+.history-meta{margin:12px 0 0;font-size:11px;color:var(--lc-muted)}
+.history-meta[hidden]{display:none}
+
+/* Lexicon: the editor beside the list */
+.co > .lexicon-pane{display:block;overflow-y:auto;scrollbar-width:none;padding:22px 26px}
+.lexicon-placeholder{margin:4px 0 0;font-size:12px;color:var(--lc-muted)}
+.lexicon-placeholder[hidden],.lexicon-editor[hidden]{display:none}
+.lexicon-editor-head{font-size:12px}
+.lexicon-editor-head small{font-size:9px;letter-spacing:.12em;color:var(--lc-muted)}
+:root .lexicon-pane .lexicon-editor-head h2{font-size:20px;font-weight:450;margin:6px 0 18px;padding:0;border:0;color:var(--lc-text);overflow-wrap:anywhere}
+.lexicon-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;max-width:640px}
+.lexicon-fields > label{display:flex;flex-direction:column;gap:7px;color:var(--lc-soft);font-size:11px}
+:root .lexicon-fields > label > input:not(.switch),:root .lexicon-fields > label > select{width:100%;box-sizing:border-box;background:var(--lc-input);color:var(--lc-text);border:1px solid var(--lc-input-line);border-radius:4px;padding:9px 10px;font-size:12px;min-height:34px}
+.lexicon-fields > .switch-row{align-self:end;padding-bottom:6px}
+.lexicon-buttons,.per-app-buttons{display:flex;align-items:center;gap:8px;margin-top:22px}
+.lexicon-buttons [role="status"],.per-app-buttons [role="status"]{font-size:11.5px;color:var(--lc-ok);margin-left:6px}
+:root .lexicon-editor .lexicon-buttons > button.primary,:root .per-app-form .per-app-buttons > button.primary{background:var(--lc-accent);border-color:var(--lc-accent);color:var(--lc-on-accent);font-weight:600}
+:root .lexicon-buttons > button,:root .per-app-buttons > button{font-size:12px;padding:9px 13px;border-radius:4px}
+:root .lexicon-editor .lexicon-buttons > button:not(.primary),:root .per-app-form .per-app-buttons > button:not(.primary){background:var(--lc-input);border-color:var(--lc-input-line);color:var(--lc-text)}
+
+/* Settings › Dictation › Per-app rules (was the Profiles page) */
+.settings-panel .setting-card.per-app-card{grid-column:1/-1;min-height:0}
+.per-app-row{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:8px}
+:root .per-app-row > p{margin:0;font-size:12.5px;line-height:1.5;color:var(--lc-soft)}
+.per-app-row strong{color:var(--lc-text);font-weight:600}
+:root .per-app-card .per-app-row > button{flex:none;font-size:12px;padding:9px 13px;border-radius:4px;white-space:nowrap;background:var(--lc-input);border-color:var(--lc-input-line);color:var(--lc-text)}
+:root .per-app-card .per-app-row > button[aria-expanded="true"]{box-shadow:inset 0 0 0 1px #c69767}
+.per-app-panel{position:fixed;z-index:60;display:flex;flex-direction:column;max-height:calc(100vh - 24px);background:var(--lc-panel);border:1px solid var(--lc-panel-line);border-radius:8px;box-shadow:var(--lc-shadow);color:var(--lc-text);font-size:12px;overflow:hidden}
+.per-app-panel[hidden]{display:none}
+.per-app-top{flex:none;display:flex;justify-content:space-between;align-items:flex-start;padding:14px 16px 12px;border-bottom:1px solid var(--lc-panel-line)}
+.per-app-top small{font-size:9px;letter-spacing:.12em;color:var(--lc-kicker)}
+.per-app-top h3{margin:3px 0 0;font-size:15px;font-weight:500}
+:root .per-app-panel .per-app-top > button.per-app-x{border:0;background:transparent;color:var(--lc-muted);font-size:17px;line-height:1;width:26px;height:26px;min-height:0;border-radius:4px;padding:0}
+:root .per-app-panel .per-app-top > button.per-app-x:hover{color:var(--lc-text);background:var(--lc-hover)}
+.per-app-body{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:0;flex:1}
+.per-app-side.lc{background:transparent;border-right:1px solid var(--lc-panel-line);min-height:0}
+.per-app-side .lc-rows{flex:0 1 auto}
+.per-app-side .lr{background:transparent}
+.per-app-side .lr:hover{background:var(--lc-hover)}
+.per-app-side .lr.active{background:var(--lc-active)}
+:root .per-app-panel .per-app-side > button.per-app-add{flex:none;margin:12px 14px;align-self:flex-start;font-size:11px;padding:6px 10px;border-radius:4px;background:var(--lc-input);border-color:var(--lc-input-line);color:var(--lc-text)}
+.per-app-form{padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0;scrollbar-width:thin}
+.per-app-fields{display:flex;flex-direction:column;gap:12px}
+.per-app-fields[hidden],.per-app-empty[hidden]{display:none}
+.per-app-empty{margin:0;color:var(--lc-soft);font-size:12px;line-height:1.5}
+.per-app-fields label{display:flex;flex-direction:column;gap:7px;color:var(--lc-soft);font-size:11px}
+.per-app-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+:root .per-app-fields label > input:not(.switch),:root .per-app-fields label > select,:root .per-app-fields label > textarea{width:100%;box-sizing:border-box;background:var(--lc-input);color:var(--lc-text);border:1px solid var(--lc-input-line);border-radius:4px;padding:9px 10px;font-size:12px;min-height:34px}
+.per-app-fields > .switch-row{align-self:flex-start}
+.per-app-buttons{margin-top:4px}
+/* The instructions preview stays one line here, so the panel keeps its height */
+.per-app-fields .prompt-picker{min-height:0;gap:8px;line-height:normal}
+.per-app-fields .prompt-picker-text{flex:none;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.per-app-fields .prompt-badge{font-weight:500}
+
+/* History: the selected text, as drawn */
+#history .co > .record-detail{padding:22px 24px}
+#history .history-detail-head small{color:var(--lc-muted)}
+#history .record-detail #history-detail{font-size:14px;line-height:1.65;max-width:640px;margin-top:16px}
+#history .record-detail #history-detail p{margin:0 0 12px}
+#history .record-detail #history-detail p:last-child{margin-bottom:0}
+
+/* Investigations: the list reaches the bottom unless there is a message */
+#inv-list-view:not([hidden]) ~ .inv-status:empty{display:none}
+
+/* Dropdowns in these forms: a small caret instead of the system arrow */
+:root .lexicon-fields > label > select,:root .per-app-fields label > select,:root #history .history-detail-head select{
+  appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--lc-muted) 50%),linear-gradient(135deg,var(--lc-muted) 50%,transparent 50%);
+  background-position:right 13px top 50%,right 10px top 50%;background-size:3px 3px,3px 3px;background-repeat:no-repeat}
+:root .lexicon-fields > label > select,:root .per-app-fields label > select{padding-right:26px;height:37px}
+.lexicon-fields input::placeholder,.per-app-fields input::placeholder{color:var(--lc-muted);opacity:1}
+:root #history .history-detail-head select{font-size:11px;height:29px;padding:6px 21.5px 6px 10px;background-color:var(--lc-input);border-color:var(--lc-input-line);color:var(--lc-text);background-position:right 11px top 50%,right 8px top 50%}
+
+/* Saved sessions: the open session as drawn, in both themes */
+:root .saved-detail .saved-actions > button#saved-ask{font-size:12px;padding:9px 13px;border-radius:4px;background:var(--lc-input);border:1px solid var(--lc-input-line);color:var(--lc-text)}
+:root .saved-detail .saved-actions > button#saved-download{font-size:12px;font-weight:600;padding:10px 16px;border-radius:6px;background:var(--lc-accent);border:1px solid var(--lc-accent);color:var(--lc-on-accent)}
+.saved-detail .saved-when{color:var(--lc-soft)}
+:root .saved-detail .saved-note.saved-note{margin-top:6px;padding-left:32px;color:var(--lc-text)}
+:root .saved-detail .saved-tabs.saved-tabs{gap:3px;margin-top:12px;background:var(--lc-seg)}
+:root .saved-detail .saved-tabs.saved-tabs > button{border:0;background:transparent;color:var(--lc-soft)}
+:root .saved-detail .saved-tabs.saved-tabs > button.active{background:var(--lc-seg-on);color:var(--lc-text)}
+.saved-detail .saved-lines{padding-top:8px}
+.saved-detail .saved-line time{color:var(--lc-muted)}
+.saved-detail .saved-who.microphone{color:var(--lc-ok)}
+.saved-detail .saved-who.computer{color:var(--lc-others)}
+.saved-detail .saved-lines .saved-footnote{margin:6px 0 0;padding:0;font-size:11px;color:var(--lc-muted)}

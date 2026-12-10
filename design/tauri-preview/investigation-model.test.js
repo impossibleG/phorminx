@@ -66,6 +66,9 @@ assert.equal(model.invFormatBytes(12_609_983), '12.6 MB');
 
 // List rows: counts by kind, the playing investigation first.
 assert.equal(model.invKindSummary({}), 'Empty');
+assert.equal(model.invListStatus({}), 'No items yet');
+assert.equal(model.invListStatus({note: 1}), '1 item · 1 note');
+assert.equal(model.invListStatus({note: 5, image: 6, link: 3}), '14 items · 5 notes, 6 screenshots, 3 links');
 assert.equal(model.invKindSummary({note: 1, image: 2}), '1 note · 2 screenshots');
 assert.equal(model.invKindSummary({voice: 1, text: 2, note: 3, link: 1, answer: 4}), '3 notes · 1 link · 1 voice note · 6 more');
 const rows = model.invListRows([
@@ -87,6 +90,9 @@ assert.deepEqual(model.invFilterCounts([]), [{kind: 'all', label: 'All', count: 
 // Relative times.
 const at = new Date(2026, 9, 17, 15, 0).getTime();
 assert.equal(model.invRelativeTime(at - 20_000, at), 'Just now');
+assert.equal(model.invUpdatedLabel(at - 20_000, at), 'Updated just now');
+assert.equal(model.invUpdatedLabel(at - 12 * 60_000, at), 'Updated 12 min ago');
+assert.equal(model.invUpdatedLabel(new Date(2026, 9, 16, 22, 0).getTime(), at), 'Updated yesterday');
 assert.equal(model.invRelativeTime(at - 12 * 60_000, at), '12 min ago');
 assert.equal(model.invRelativeTime(at - 3 * 3600_000, at), '3 h ago');
 assert.equal(model.invRelativeTime(new Date(2026, 9, 16, 22, 0).getTime(), at), 'Yesterday');

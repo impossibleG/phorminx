@@ -153,7 +153,7 @@ function renderLiveStatus(meeting) {
   const progress = byId('live-after-progress');
   progress.hidden = final.state !== 'running';
   if (final.state === 'running') {
-    byId('live-after-title').textContent = `Improving the transcript · ${final.percent || 0}%`;
+    byId('live-after-title').textContent = `Making the final transcript · ${final.percent || 0}%`;
     byId('live-after-detail').textContent = final.detail || 'Reprocessing the full recording';
     progress.querySelector('i').style.width = `${final.percent || 0}%`;
   } else if (final.state === 'done') {
@@ -270,7 +270,24 @@ function render(meeting) {
   const saved = window.PhorminxSaved;
   const progressKey = meeting.finalTranscript ? [meeting.finalTranscript.sessionId, meeting.finalTranscript.state, meeting.finalTranscript.percent] : null;
   const nextSessionsKey = JSON.stringify([meeting.sessions, meeting.savedSession, meeting.sessionId, progressKey]);
-  if (nextSessionsKey !== sessionsKey) {
+  if (nextSessionsKey !== sessionsKey && saved && window.PhorminxList) {
+    sessionsKey = nextSessionsKey;
+    // The shared list (lists.js): the house style every list copies.
+    const STATUS_KINDS = {done: 'ok', pending: 'warn', running: 'warn', failed: 'bad'};
+    const rows = meeting.sessions.map((session) => {
+      const running = meeting.finalTranscript && meeting.finalTranscript.sessionId === session.id && meeting.finalTranscript.state === 'running';
+      return window.PhorminxList.row({
+        key: session.id,
+        meta: saved.sessionLine(session),
+        title: session.title || 'Untitled session',
+        status: saved.sessionStatus(session, meeting.finalTranscript),
+        statusKind: running ? 'warn' : STATUS_KINDS[session.finalState] || '',
+        active: Boolean(meeting.savedSession && meeting.sessionId === session.id),
+        onOpen: () => { void action('select', String(session.id)); },
+      });
+    });
+    window.PhorminxList.render(byId('sessions'), rows, window.PhorminxList.emptyText(byId('query').value, 'No saved meetings yet.'));
+  } else if (nextSessionsKey !== sessionsKey) {
     sessionsKey = nextSessionsKey;
     const sessions = document.createDocumentFragment();
     for (const session of meeting.sessions) {

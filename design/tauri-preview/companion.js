@@ -18,8 +18,16 @@ let itemsKey = '';
 let currentItems = [];
 let latest = null;
 let showAllLanguages = false;
-let toastTimer = null;
-let lastToast = '';
+// The message over the bottom of the stream: one at a time, each with ×.
+const messages = {notice: '', dismissedNotice: '', local: '', localProblem: false, polled: false, dismissedPoll: '', audioMuted: false};
+// The audio warnings meeting capture reports (meeting_audio.rs). They can be
+// hidden for the rest of a meeting.
+const AUDIO_WARNINGS = [
+  'audio reported a timing discontinuity',
+  'Windows rerouted the audio stream',
+  'Windows declined real-time scheduling',
+];
+const PROBLEM = /\b(fail(ed|s|ure)?|could not|couldn't|can't|cannot|error|unavailable|not available|denied|refused|lost)\b/i;
 const dismissed = new Set();
 const CAPTURE_LABELS = {idle: 'FINISHED', starting: 'STARTING…', listening: 'REC', stopping: 'FINISHING…'};
 const INTERVALS = [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']];
@@ -47,22 +55,88 @@ function nearBottom(element) {
   return element.scrollHeight - element.scrollTop - element.clientHeight < 72;
 }
 
-// Notices float over the bottom for a few seconds instead of taking a row.
-function toast(text) {
+// Messages float over the bottom of the stream until × dismisses them; a
+// dismissed message stays gone while it is still the current one. Audio
+// warnings can also be hidden until this meeting ends.
+function isAudioWarning(text) {
+  return Boolean(text) && AUDIO_WARNINGS.some((part) => text.includes(part));
+}
+
+// A real problem is drawn in red and offers only ×.
+function isProblem(text) {
+  return Boolean(text) && !isAudioWarning(text) && PROBLEM.test(text);
+}
+
+function showMessage() {
   const element = byId('status-strip');
-  if (!text) { if (!toastTimer) element.hidden = true; return; }
-  if (text === lastToast && !element.hidden) return;
-  lastToast = text;
-  element.textContent = text;
-  element.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { element.hidden = true; toastTimer = null; }, 6000);
+  const notice = messages.notice && messages.notice !== messages.dismissedNotice
+    && !(messages.audioMuted && isAudioWarning(messages.notice)) ? messages.notice : '';
+  const text = messages.local || notice;
+  element.hidden = !text;
+  if (!text) return;
+  const audio = isAudioWarning(text);
+  element.classList.toggle('audio', audio);
+  element.classList.toggle('bad', !audio && (text === messages.local ? messages.localProblem : isProblem(text)));
+  byId('status-text').textContent = text;
+  byId('status-actions').hidden = !audio;
+}
+
+// A message from this window, such as a failed click: shown until dismissed
+// or replaced.
+function toast(text, problem = false) {
+  messages.local = String(text || '');
+  messages.localProblem = problem;
+  messages.polled = false;
+  showMessage();
+}
+
+// A failed refresh repeats every second: once dismissed it stays gone, and it
+// leaves by itself when refreshing works again.
+function pollFailed(text) {
+  if (text === messages.dismissedPoll || (messages.local && !messages.polled)) return;
+  messages.local = text;
+  messages.localProblem = true;
+  messages.polled = true;
+  showMessage();
+}
+
+function pollWorked() {
+  messages.dismissedPoll = '';
+  if (messages.polled) { messages.local = ''; messages.polled = false; showMessage(); }
+}
+
+// The meeting's own notice, read from every snapshot.
+function setNotice(text) {
+  const next = String(text || '');
+  if (next !== messages.notice) {
+    messages.notice = next;
+    messages.dismissedNotice = '';
+    if (next) messages.local = '';
+  }
+  showMessage();
+}
+
+function dismissMessage() {
+  if (messages.local) {
+    if (messages.polled) messages.dismissedPoll = messages.local;
+    messages.local = '';
+    messages.polled = false;
+  } else {
+    messages.dismissedNotice = messages.notice;
+  }
+  showMessage();
+}
+
+function muteAudioWarnings() {
+  messages.audioMuted = true;
+  if (isAudioWarning(messages.local)) messages.local = '';
+  showMessage();
 }
 
 function persistLayout() {
   if (!invoke) return;
   void invoke('meeting_layout', {view: frame.dataset.view, language: frame.dataset.language, split: splitFraction})
-    .catch((error) => toast(String(error)));
+    .catch((error) => toast(String(error), true));
 }
 
 function selectLayout(group, value) {
@@ -250,7 +324,7 @@ const aiSetup = window.PhorminxAiSetup?.create(byId('ai-setup'), {
     pendingAiLink = '';
     void action('ai-link', provider).catch(() => {});
   },
-  onError(message) { toast(message); },
+  onError(message) { toast(message, true); },
 });
 
 function chooseAiLink(value) {
@@ -354,7 +428,7 @@ function saveLanguage(language) {
   if (!latest.translationModel) { toast('Choose a translation model in Settings › Models first.'); return; }
   void invoke('meeting_save_translation', {language, model: latest.translationModel})
     .then(() => refresh())
-    .catch((error) => toast(String(error)));
+    .catch((error) => toast(String(error), true));
 }
 
 function renderTranslation(meeting) {
@@ -470,6 +544,9 @@ function render(meeting) {
     layoutInitialized = true;
   }
   if (meeting.capture !== 'idle') sawRecording = true;
+  // "Don't show again this meeting" and dismissed messages last until the
+  // next meeting starts.
+  if (meeting.capture !== 'idle' && currentCapture === 'idle') { messages.audioMuted = false; messages.dismissedNotice = ''; }
   currentCapture = meeting.capture;
   renderHeader(meeting);
   renderItems(meeting);
@@ -477,7 +554,7 @@ function render(meeting) {
   renderTranslation(meeting);
   renderStream(meeting);
   renderEndCard(meeting);
-  toast(meeting.notice || meeting.aiLinkNotice || meeting.translationNotice || '');
+  setNotice(meeting.notice || meeting.aiLinkNotice || meeting.translationNotice || '');
 }
 
 async function refresh() {
@@ -485,9 +562,10 @@ async function refresh() {
   refreshInFlight = true;
   try {
     const meeting = await invoke('meeting_snapshot', {since: revision < 0 ? null : revision});
+    pollWorked();
     if (meeting) { revision = meeting.revision; render(meeting); }
   } catch (error) {
-    toast(String(error));
+    pollFailed(String(error));
   } finally {
     refreshInFlight = false;
   }
@@ -499,7 +577,7 @@ async function action(kind, value) {
     await invoke('meeting_action', {kind, value: value ?? null});
     await refresh();
   } catch (error) {
-    toast(String(error));
+    toast(String(error), true);
     throw error;
   }
 }
@@ -556,6 +634,8 @@ byId('composer').addEventListener('submit', async (event) => {
   finally { input.disabled = false; input.focus(); }
 });
 
+byId('status-dismiss').addEventListener('click', dismissMessage);
+byId('status-mute').addEventListener('click', muteAudioWarnings);
 if (!invoke) toast('Open this companion from Phorminx.');
 else {
   void invoke('meeting_theme').then((theme) => {

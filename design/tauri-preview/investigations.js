@@ -114,39 +114,42 @@
     await act(() => invoke('investigation_set_active', {id: playing ? id : null}), playing ? `Capturing to ${title}.` : 'Paused.');
   }
 
+  // The shared list (lists.js): a click opens the investigation's page.
   function renderList(overview) {
-    const rows = invListRows(overview.investigations, overview.activeId);
+    const query = $('inv-query').value.trim();
+    const rows = invListRows(overview.investigations, overview.activeId)
+      .filter((row) => window.PhorminxList.matches(query, row.title));
     // Polling must not rebuild unchanged rows under the pointer or focus.
-    const key = JSON.stringify(rows.map((row) => [row.id, row.title, row.live, row.summary, invRelativeTime(row.updatedAtMs)]));
+    const key = JSON.stringify([query, rows.map((row) => [row.id, row.title, row.live, row.status, invUpdatedLabel(row.updatedAtMs)])]);
     if (key === state.listKey) return;
     state.listKey = key;
-    const fragment = document.createDocumentFragment();
-    for (const row of rows) {
-      const item = el('div', `inv-row${row.live ? ' live' : ''}`);
-      item.setAttribute('role', 'listitem');
-      const open = el('button', 'inv-row-open');
-      open.type = 'button';
-      const title = el('span', 'inv-row-title');
-      if (row.live) title.append(el('span', 'inv-live', ''));
-      title.append(el('strong', '', row.title));
-      if (row.live) title.append(el('span', 'inv-row-state', 'Capturing'));
-      const meta = el('span', 'inv-row-meta');
-      const updated = el('time', '', invRelativeTime(row.updatedAtMs));
-      updated.dateTime = new Date(row.updatedAtMs).toISOString();
-      updated.title = fullTimeLabel(row.updatedAtMs);
-      meta.append(el('span', '', row.summary), updated);
-      open.append(title, meta);
-      open.addEventListener('click', () => openInvestigation(row.id));
-      const play = el('button', 'inv-play compact');
+    const items = rows.map((row) => {
+      const play = el('button', 'lr-round');
       play.type = 'button';
+      play.innerHTML = row.live ? "<svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M7 5h4v14H7zM13 5h4v14h-4z\"/></svg>" : "<svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M8 5v14l11-7z\"/></svg>";
       play.setAttribute('aria-pressed', String(row.live));
-      play.setAttribute('aria-label', `${row.live ? 'Pause' : 'Capture into'} ${row.title}`);
+      play.setAttribute('aria-label', `${row.live ? 'Pause capturing into' : 'Capture into'} ${row.title}`);
       play.title = row.live ? 'Pause capturing' : 'Capture here';
       play.addEventListener('click', () => void setPlaying(row.id, !row.live));
-      item.append(open, play);
-      fragment.append(item);
+      return window.PhorminxList.row({
+        key: row.id,
+        meta: invUpdatedLabel(row.updatedAtMs),
+        title: row.title,
+        live: row.live,
+        badge: row.live ? {text: 'CAPTURING'} : null,
+        status: row.status,
+        trailing: [play],
+        chevron: true,
+        label: `Open ${row.title}`,
+        onOpen: () => openInvestigation(row.id),
+      });
+    });
+    window.PhorminxList.render($('inv-list'), items, window.PhorminxList.emptyText(query, 'No investigations yet.'));
+    for (const item of $('inv-list').querySelectorAll('.lr')) {
+      const row = rows.find((entry) => String(entry.id) === item.dataset.key);
+      const meta = item.querySelector('.lr-main > small');
+      if (row && meta) meta.title = fullTimeLabel(row.updatedAtMs);
     }
-    $('inv-list').replaceChildren(fragment);
   }
 
   function renderOverview(overview) {
@@ -154,8 +157,7 @@
     if (state.page === 'detail' && !ids.includes(state.id)) showList();
     const empty = !overview.investigations.length;
     $('inv-empty').hidden = !empty;
-    $('inv-list').hidden = empty;
-    $('inv-new').hidden = empty;
+    $('inv-list-box').hidden = empty;
     if (state.page === 'list') renderList(overview);
     const active = state.id !== null && state.id === overview.activeId;
     $('inv-live').hidden = !active;
@@ -700,6 +702,7 @@
     if (id) openInvestigation(id);
   });
   $('inv-back').addEventListener('click', showList);
+  $('inv-query').addEventListener('input', () => { if (state.overview) renderList(state.overview); });
   $('inv-play').addEventListener('click', () => {
     if (state.id !== null) void setPlaying(state.id, state.overview?.activeId !== state.id);
   });

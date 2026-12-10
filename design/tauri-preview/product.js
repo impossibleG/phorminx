@@ -19,6 +19,11 @@ let historySearchTimer = null;
 let providerDirty = false;
 let modelsDirty = false;
 let meetingsDirty = false;
+let historyMode = 'exact';
+let selectedLexiconId = null;
+let lexiconDraft = false;
+let selectedProfile = null;
+let profileDraft = false;
 
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
@@ -34,6 +39,14 @@ function showRoute(route, persist = true) {
     showSettingsTab('meetings');
     return;
   }
+  // Profiles became Settings › Dictation › Per-app rules (the tray still asks for it).
+  if (route === 'profiles' || route === 'profile-editor') {
+    showRoute('settings', persist);
+    showSettingsTab('dictation');
+    openPerAppRules();
+    return;
+  }
+  if (currentRoute === 'settings' && route !== 'settings') closePerAppRules();
   if (currentRoute === 'settings' && route !== 'settings' && capturingShortcut) void endShortcutCapture();
   // The meeting chat log already owns id="messages", so the Messages page is #messaging.
   const pageId = route === 'settings' ? 'app-settings' : route === 'messages' ? 'messaging' : route;
@@ -44,7 +57,7 @@ function showRoute(route, persist = true) {
   for (const button of document.querySelectorAll('.side [data-route]')) {
     const belongsToMeetings = ['live', 'upcoming', 'saved', 'meeting-settings'].includes(route) && button.dataset.route === 'live';
     const belongsToModels = route === 'benchmarks' && button.dataset.route === 'models';
-    const editorParent = route === 'action-editor' && button.dataset.route === 'actions' || route === 'lexicon-editor' && button.dataset.route === 'lexicon' || route === 'profile-editor' && button.dataset.route === 'profiles';
+    const editorParent = route === 'action-editor' && button.dataset.route === 'actions';
     button.classList.toggle('active', button.dataset.route === route || belongsToMeetings || belongsToModels || editorParent);
   }
   for (const button of document.querySelectorAll('.meeting-tabs [data-route]')) {
@@ -65,7 +78,7 @@ function showRoute(route, persist = true) {
   // only; the host keeps the last other route.
   if (route === 'feedback') void refreshFeedbackHistory();
   if (persist && hostInvoke && !['prompts', 'investigations', 'messages', 'benchmarks', 'feedback', 'keep-awake', 'integrations', 'launcher'].includes(route)) {
-    const hostRoute = ['live', 'upcoming', 'saved', 'meeting-settings'].includes(route) ? 'meetings' : route === 'action-editor' ? 'actions' : route === 'lexicon-editor' ? 'lexicon' : route === 'profile-editor' ? 'profiles' : route;
+    const hostRoute = ['live', 'upcoming', 'saved', 'meeting-settings'].includes(route) ? 'meetings' : route === 'action-editor' ? 'actions' : route;
     lastHostRoute = hostRoute;
     void hostInvoke('plugin:phorminx-host|host_select_route', {route: hostRoute}).catch((error) => { node('status').textContent = String(error); });
   }
@@ -78,6 +91,7 @@ function showSettingsTab(tab) {
     button.setAttribute('aria-selected', String(active));
   }
   for (const panel of document.querySelectorAll('.settings-panel')) panel.hidden = panel.id !== `settings-${tab}`;
+  if (tab !== 'dictation') closePerAppRules();
   node('settings-back-meetings').hidden = tab !== 'meetings';
   if (tab === 'meetings' || tab === 'models') void refreshProvider();
   if (tab === 'models') void window.PhorminxModels?.refresh();
@@ -200,26 +214,48 @@ function renderHome(view, runtimeStatus = 'checking') {
   node('recent-history').replaceChildren(recent);
 }
 
+// "Today, 14:32", "Yesterday, 18:20" or "Dec 8, 10:31".
+function whenLabel(timestamp) {
+  const saved = window.PhorminxSaved;
+  return saved?.day && saved?.time ? `${saved.day(timestamp)}, ${saved.time(timestamp)}` : dateLabel(timestamp);
+}
+
 function renderHistory(view) {
-  const query = node('history-query').value.trim().toLocaleLowerCase();
-  const list = document.createDocumentFragment();
+  const typed = node('history-query').value.trim();
+  const query = typed.toLocaleLowerCase();
   const entries = query && historyHits !== null
     ? historyHits.map((hit) => ({id: hit.historyId, createdAtMs: hit.createdAtMs, preview: hit.passage}))
     : view.history.filter((entry) => entry.preview.toLocaleLowerCase().includes(query));
-  for (const item of entries) {
-    const button = makeElement('button', item.id === selectedHistoryId ? 'active' : '');
-    button.type = 'button';
-    button.append(makeElement('small', '', dateLabel(item.createdAtMs)), makeElement('span', '', item.preview));
+  const rows = entries.map((item) => {
     const note = view.history.find((entry) => entry.id === item.id)?.formattingNote;
-    if (note) button.append(makeElement('em', 'record-note', note));
-    button.addEventListener('click', () => { void selectHistory(item.id); });
-    list.append(button);
+    return window.PhorminxList.row({
+      key: item.id,
+      meta: whenLabel(item.createdAtMs),
+      title: item.preview,
+      status: note || '',
+      statusKind: note ? 'warn' : '',
+      active: item.id === selectedHistoryId,
+      onOpen: () => { void selectHistory(item.id); },
+    });
+  });
+  const empty = !view.historyEnabled ? 'History is off.' : window.PhorminxList.emptyText(typed, 'No dictations yet.');
+  window.PhorminxList.render(node('history-list'), rows, empty);
+}
+
+function setHistoryMode(mode) {
+  historyMode = mode === 'semantic' ? 'semantic' : 'exact';
+  for (const button of document.querySelectorAll('[data-history-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.historyMode === historyMode));
   }
-  if (!list.childNodes.length) {
-    const empty = !view.historyEnabled ? 'History is off.' : query ? 'No matches. Try another phrase.' : 'No dictations yet.';
-    list.append(makeElement('div', 'record-row', empty));
-  }
-  node('history-list').replaceChildren(list);
+  window.PhorminxList?.setFilterCount(node('history-filter'), historyMode === 'semantic' ? 1 : 0);
+}
+
+// The status line under the search box only says something useful:
+// that a search runs, or why it could not search as asked.
+function setHistoryStatus(text, failed = false) {
+  const status = node('history-status');
+  status.textContent = text === 'Search complete.' ? '' : text;
+  status.classList.toggle('bad', Boolean(failed));
 }
 
 async function startHistorySearch() {
@@ -227,21 +263,21 @@ async function startHistorySearch() {
   if (!query) {
     historyGeneration = null;
     historyHits = null;
-    node('history-status').textContent = '';
+    setHistoryStatus('');
     if (appView) renderHistory(appView);
     return;
   }
   historyHits = null;
   historyGeneration = null;
-  node('history-status').textContent = 'Searching locally…';
+  setHistoryStatus('Searching locally…');
   if (appView) renderHistory(appView);
   try {
     const generation = await hostInvoke('plugin:phorminx-host|host_library_search', {
       query,
-      semantic: node('history-mode').value === 'semantic',
+      semantic: historyMode === 'semantic',
     });
     if (query === node('history-query').value.trim()) historyGeneration = generation;
-  } catch (error) { node('history-status').textContent = String(error); }
+  } catch (error) { setHistoryStatus(String(error), true); }
 }
 
 async function refreshLibrary() {
@@ -250,27 +286,45 @@ async function refreshLibrary() {
     const update = await hostInvoke('plugin:phorminx-host|host_library_update');
     if (!update || update.generation !== historyGeneration) return;
     historyHits = update.hits;
-    node('history-status').textContent = update.status;
+    setHistoryStatus(update.status, update.failed);
     if (appView) renderHistory(appView);
-  } catch (error) { node('history-status').textContent = String(error); }
+  } catch (error) { setHistoryStatus(String(error), true); }
+}
+
+function lexiconTitle(item) {
+  return `${item.alias} → ${item.canonical}`;
 }
 
 function renderLexicon(view) {
-  const fragment = document.createDocumentFragment();
-  for (const item of view.lexicon) {
-    const button = makeElement('button');
-    button.type = 'button';
-    button.append(makeElement('small', '', `${item.enabled ? 'ACTIVE' : 'OFF'} · ${item.language || 'ANY LANGUAGE'}`), makeElement('span', '', `${item.alias} → ${item.canonical}`));
-    button.addEventListener('click', () => openLexiconEditor(item));
-    fragment.append(button);
-  }
-  if (!view.lexicon.length) fragment.append(makeElement('div', 'record-row', 'No lexicon entries.'));
-  node('lexicon-list').replaceChildren(fragment);
+  const typed = node('lexicon-query').value.trim();
+  const rows = view.lexicon
+    .filter((item) => window.PhorminxList.matches(typed, item.alias, item.canonical, item.language, item.appExecutable))
+    .map((item) => window.PhorminxList.row({
+      key: item.id,
+      meta: [item.enabled ? 'ACTIVE' : 'OFF', (item.language || 'any language').toLocaleUpperCase(), item.appExecutable].filter(Boolean).join(' · '),
+      title: lexiconTitle(item),
+      badge: item.enabled ? null : {text: 'Off', kind: 'off'},
+      dim: !item.enabled,
+      active: !lexiconDraft && item.id === selectedLexiconId,
+      onOpen: () => openLexiconEditor(item),
+    }));
+  window.PhorminxList.render(node('lexicon-list'), rows, window.PhorminxList.emptyText(typed, 'No lexicon entries yet. New entry adds one.'));
+  if (selectedLexiconId !== null && !lexiconDraft && !view.lexicon.some((item) => item.id === selectedLexiconId)) closeLexiconEditor();
 }
 
-function openLexiconEditor(item = null) {
+function closeLexiconEditor() {
+  selectedLexiconId = null;
+  lexiconDraft = false;
+  node('lexicon-form').hidden = true;
+  node('lexicon-placeholder').hidden = false;
+}
+
+function openLexiconEditor(item = null, focus = true) {
   node('lexicon-form').reset();
-  node('lexicon-editor-title').textContent = item ? 'Edit entry' : 'New entry';
+  selectedLexiconId = item?.id ?? null;
+  lexiconDraft = !item;
+  node('lexicon-editor-kicker').textContent = item ? 'EDIT ENTRY' : 'NEW ENTRY';
+  node('lexicon-editor-title').textContent = item ? lexiconTitle(item) : 'New entry';
   node('lexicon-id').value = item?.id || '';
   node('lexicon-alias').value = item?.alias || '';
   node('lexicon-canonical').value = item?.canonical || '';
@@ -280,26 +334,131 @@ function openLexiconEditor(item = null) {
   node('lexicon-enabled').checked = item?.enabled ?? true;
   node('delete-lexicon').hidden = !item;
   node('lexicon-result').textContent = '';
-  showRoute('lexicon-editor');
-  node('lexicon-alias').focus();
+  node('lexicon-placeholder').hidden = true;
+  node('lexicon-form').hidden = false;
+  if (appView) renderLexicon(appView);
+  if (focus) node('lexicon-alias').focus();
 }
 
-function renderProfiles(view) {
-  const fragment = document.createDocumentFragment();
-  for (const item of view.profiles) {
-    const button = makeElement('button');
-    button.type = 'button';
-    button.append(makeElement('small', '', item.executable), makeElement('span', '', item.summary));
-    button.addEventListener('click', async () => {
-      try {
-        const detail = await hostInvoke('plugin:phorminx-host|host_profile_detail', {executable: item.executable});
-        if (detail) openProfileEditor(detail);
-      } catch (error) { node('status').textContent = String(error); }
-    });
-    fragment.append(button);
+const INSERTION_LABELS = {automatic: 'Automatic', direct: 'Direct', clipboard: 'Clipboard only'};
+const STYLE_LABELS = {raw: 'Raw', light: 'Light', balanced: 'Balanced', strong: 'Strong', structured: 'Structured', custom: 'Custom'};
+// The built-in prompt each formatting uses; Raw uses none and Custom uses the
+// instructions chosen for the rule.
+const STYLE_PROMPTS = {light: 'format.light', balanced: 'format.balanced', strong: 'format.strong', structured: 'format.structured'};
+
+// A rule's Instructions show the prompt its formatting actually uses.
+function syncProfileInstructions() {
+  const textarea = node('profile-instructions');
+  const key = STYLE_PROMPTS[node('profile-style').value] || '';
+  textarea.dataset.promptDefault = key;
+  if (textarea.promptPicker) {
+    textarea.promptPicker.defaultKey = key;
+    textarea.promptPicker.render();
   }
-  if (!view.profiles.length) fragment.append(makeElement('div', 'record-row', 'No application profiles.'));
-  node('profile-list').replaceChildren(fragment);
+}
+
+// What a rule stores: nothing when it simply uses its formatting's built-in.
+function profileInstructions() {
+  const picker = node('profile-instructions').promptPicker;
+  if (picker && picker.state().kind === 'default') return null;
+  return node('profile-instructions').value.trim() || null;
+}
+
+// Settings › Dictation › Per-app rules (the old Profiles page).
+function renderProfiles(view) {
+  const count = view.profiles.length;
+  node('per-app-summary').replaceChildren(
+    'Use different formatting, language or insertion in one app, or block dictation there. ',
+    ...(count ? [makeElement('strong', '', count === 1 ? '1 app' : `${count} apps`), count === 1 ? ' has its own rules.' : ' have their own rules.'] : ['No app has its own rules yet.']),
+  );
+  const rows = view.profiles.map((item) => window.PhorminxList.row({
+    key: item.executable,
+    meta: item.deny ? 'Dictation blocked here' : [STYLE_LABELS[item.formattingStyle] || item.formattingStyle, INSERTION_LABELS[item.insertionPreference] || item.insertionPreference, item.language].filter(Boolean).join(' · '),
+    title: item.executable,
+    badge: item.deny ? {text: 'Blocked', kind: 'bad'} : null,
+    active: !profileDraft && item.executable === selectedProfile,
+    onOpen: () => { void selectProfile(item.executable); },
+  }));
+  window.PhorminxList.render(node('per-app-list'), rows, 'No apps yet.');
+  if (!node('per-app-panel').hidden && !profileDraft && !view.profiles.some((item) => item.executable === selectedProfile)) {
+    if (view.profiles.length) void selectProfile(view.profiles[0].executable, false);
+    else openProfileEditor(null, false);
+  }
+}
+
+async function selectProfile(executable, focus = true) {
+  try {
+    const detail = await hostInvoke('plugin:phorminx-host|host_profile_detail', {executable});
+    if (detail) openProfileEditor(detail, focus);
+  } catch (error) { node('profile-result').textContent = String(error); }
+}
+
+// The panel opens below its card, as drawn: Settings scrolls the card up,
+// adding room at the bottom of a short page while the panel is open. In a
+// short window the card's heading may slide under the tabs, but the line with
+// its button stays in view.
+let perAppRoom = null;
+function makeRoomForPerAppPanel() {
+  const panel = node('per-app-panel');
+  const cardNode = node('per-app-open').closest('.setting-card');
+  let scroller = cardNode.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!scroller) return;
+  const card = cardNode.getBoundingClientRect();
+  const row = node('per-app-open').closest('.per-app-row').getBoundingClientRect();
+  const height = Math.min(panel.scrollHeight, window.innerHeight - 24);
+  const short = card.bottom - 3 + height + 12 - window.innerHeight;
+  const room = Math.min(short, row.top - scroller.getBoundingClientRect().top - 8);
+  if (room <= 0) return;
+  const spare = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  if (spare < room) {
+    if (!perAppRoom) perAppRoom = {scroller, padding: scroller.style.paddingBottom};
+    scroller.style.paddingBottom = `${parseFloat(getComputedStyle(scroller).paddingBottom) + room - spare}px`;
+  }
+  scroller.scrollTop += room;
+}
+
+function releasePerAppRoom() {
+  if (!perAppRoom) return;
+  perAppRoom.scroller.style.paddingBottom = perAppRoom.padding;
+  perAppRoom = null;
+}
+
+function placePerAppPanel() {
+  const panel = node('per-app-panel');
+  if (panel.hidden) return;
+  const card = node('per-app-open').closest('.setting-card').getBoundingClientRect();
+  const width = Math.min(700, window.innerWidth - 24);
+  panel.style.width = `${width}px`;
+  panel.style.left = `${Math.max(12, Math.min(card.right - width, window.innerWidth - width - 12))}px`;
+  // Hanging from the card's lower edge, as drawn; raised over the card only
+  // as far as the window needs.
+  const height = Math.min(panel.scrollHeight, window.innerHeight - 24);
+  panel.style.top = `${Math.max(12, Math.min(card.bottom - 3, window.innerHeight - height - 12))}px`;
+}
+
+function openPerAppRules() {
+  const panel = node('per-app-panel');
+  panel.hidden = false;
+  node('per-app-open').setAttribute('aria-expanded', 'true');
+  if (appView) renderProfiles(appView);
+  const first = appView?.profiles[0];
+  if (selectedProfile && appView?.profiles.some((item) => item.executable === selectedProfile)) void selectProfile(selectedProfile, false);
+  else if (first) void selectProfile(first.executable, false);
+  else openProfileEditor(null, false);
+  makeRoomForPerAppPanel();
+  placePerAppPanel();
+  requestAnimationFrame(() => { makeRoomForPerAppPanel(); placePerAppPanel(); });
+  node('per-app-close').focus({preventScroll: true});
+}
+
+function closePerAppRules(focus = false) {
+  const panel = node('per-app-panel');
+  if (panel.hidden) return;
+  panel.hidden = true;
+  releasePerAppRoom();
+  node('per-app-open').setAttribute('aria-expanded', 'false');
+  if (focus) node('per-app-open').focus();
 }
 
 // Below this size (roughly a 4B model) local models tend to return plain
@@ -652,20 +811,26 @@ async function startSetupAction(id, consentConfirmed) {
   } catch (error) { node('setup-summary').textContent = String(error); }
 }
 
-function openProfileEditor(item = null) {
+function openProfileEditor(item = null, focus = true) {
   node('profile-form').reset();
-  node('profile-editor-title').textContent = item ? 'Edit profile' : 'New profile';
+  selectedProfile = item?.executable ?? null;
+  profileDraft = !item;
+  const none = !item && !appView?.profiles.length && !focus;
+  node('per-app-empty').hidden = !none;
+  node('per-app-fields').hidden = none;
   node('profile-original').value = item?.executable || '';
   node('profile-executable').value = item?.executable || '';
   node('profile-style').value = item?.formattingStyle || 'light';
+  syncProfileInstructions();
   node('profile-language').value = item?.language || '';
   node('profile-insertion').value = item?.insertionPreference || 'automatic';
   node('profile-instructions').value = item?.customInstructions || '';
   node('profile-deny').checked = item?.deny || false;
   node('delete-profile').hidden = !item;
   node('profile-result').textContent = '';
-  showRoute('profile-editor');
-  node('profile-executable').focus();
+  node('profile-instructions').dispatchEvent(new Event('input', {bubbles: true}));
+  if (appView) renderProfiles(appView);
+  if (focus) node('profile-executable').focus();
 }
 
 async function selectHistory(id) {
@@ -678,6 +843,7 @@ async function selectHistory(id) {
   if (node('history-variant').selectedOptions[0]?.disabled) node('history-variant').value = 'output';
   node('history-note').textContent = item?.formattingNote || '';
   node('history-note').hidden = !item?.formattingNote;
+  node('history-meta').hidden = true;
   await loadHistoryText();
 }
 
@@ -688,10 +854,34 @@ async function loadHistoryText() {
   node('history-detail').textContent = 'Opening text…';
   try {
     const text = await hostInvoke('plugin:phorminx-host|host_history_text', {id, variant});
-    if (selectedHistoryId === id && node('history-variant').value === variant) node('history-detail').textContent = text ?? 'This text version is unavailable.';
+    if (selectedHistoryId === id && node('history-variant').value === variant) {
+      if (text === null || text === undefined) node('history-detail').textContent = 'This text version is unavailable.';
+      else showHistoryText(text);
+      renderHistoryMeta(appView?.history.find((entry) => entry.id === id), text, variant);
+    }
   } catch (error) {
     if (selectedHistoryId === id && node('history-variant').value === variant) node('history-detail').textContent = String(error);
   }
+}
+
+// The text as paragraphs: a blank line starts a new one.
+function showHistoryText(text) {
+  const paragraphs = String(text).split(/\n[^\S\n]*\n/).map((part) => part.replace(/^\n+|\n+$/g, '')).filter((part) => part.trim());
+  node('history-detail').replaceChildren(...paragraphs.map((part) => makeElement('p', '', part)));
+}
+
+// Under the text: how it was formatted and where it went (the final output
+// only), and how many words are shown.
+function renderHistoryMeta(item, text, variant) {
+  const meta = node('history-meta');
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  const parts = [];
+  const final = variant === 'output';
+  if (final && item?.formattingStyle) parts.push(`Formatted with ${STYLE_LABELS[item.formattingStyle] || item.formattingStyle}`);
+  if (final && item?.targetApp) parts.push(`Inserted into ${item.targetApp}`);
+  if (text) parts.push(words === 1 ? '1 word' : `${words} words`);
+  meta.textContent = parts.join(' · ');
+  meta.hidden = !parts.length;
 }
 
 function renderList(targetId, items, emptyText, format) {
@@ -707,29 +897,29 @@ function renderList(targetId, items, emptyText, format) {
 }
 
 function renderActions(actions) {
-  const fragment = document.createDocumentFragment();
-  for (const item of actions) {
-    const row = makeElement('div', 'action-row');
-    const label = item.launcherSlot ? `${item.launcherSlot} · ${item.method}` : item.method;
-    const text = makeElement('div', 'action-description');
-    text.append(makeElement('small', '', label), makeElement('strong', '', item.name), makeElement('span', '', item.endpoint));
-    const start = makeElement('button', '', 'Record for action');
-    start.type = 'button';
-    start.addEventListener('click', async () => {
-      start.disabled = true;
-      const started = await action('trigger-action', item.id);
-      if (!started) start.disabled = false;
+  const typed = node('actions-query').value.trim();
+  const rows = actions
+    .filter((item) => window.PhorminxList.matches(typed, item.name, item.endpoint, item.method, item.launcherSlot ? `F${item.launcherSlot}` : ''))
+    .map((item) => {
+      const start = makeElement('button', 'lr-button', 'Record for action');
+      start.type = 'button';
+      start.addEventListener('click', async () => {
+        start.disabled = true;
+        const started = await action('trigger-action', item.id);
+        if (!started) start.disabled = false;
+      });
+      return window.PhorminxList.row({
+        key: item.id,
+        meta: item.launcherSlot ? `F${item.launcherSlot} · ${item.method}` : item.method,
+        title: item.name,
+        status: item.endpoint,
+        trailing: [start],
+        chevron: true,
+        label: `Edit ${item.name}`,
+        onOpen: () => openActionEditor(item),
+      });
     });
-    const edit = makeElement('button', '', 'Edit');
-    edit.type = 'button';
-    edit.addEventListener('click', () => openActionEditor(item));
-    const buttons = makeElement('div', 'action-row-buttons');
-    buttons.append(edit, start);
-    row.append(text, buttons);
-    fragment.append(row);
-  }
-  if (!actions.length) fragment.append(makeElement('div', 'record-row', 'No saved actions.'));
-  node('actions-list').replaceChildren(fragment);
+  window.PhorminxList.render(node('actions-list'), rows, window.PhorminxList.emptyText(typed, 'No saved actions yet. New action creates one.'));
 }
 
 async function refreshActions() {
@@ -738,7 +928,7 @@ async function refreshActions() {
     knownActions = await hostInvoke('meeting_actions');
     renderActions(knownActions);
   }
-  catch (error) { node('actions-list').replaceChildren(makeElement('div', 'record-row', String(error))); }
+  catch (error) { node('actions-list').replaceChildren(window.PhorminxList.empty(String(error))); }
 }
 
 function openActionEditor(item = null) {
@@ -838,7 +1028,7 @@ async function refreshApp() {
     node('status').textContent = host.notice || `${host.runtimeStatus} · Local`;
     if (host.route !== lastHostRoute) {
       const target = host.route.startsWith('settings') ? 'settings' : host.route === 'meetings' ? 'live' : host.route;
-      showRoute(node(target) || target === 'settings' ? target : 'home', false);
+      showRoute(node(target) || target === 'settings' || target === 'profiles' ? target : 'home', false);
       lastHostRoute = host.route;
     }
   } catch (error) { node('status').textContent = String(error); }
@@ -908,7 +1098,16 @@ node('history-query').addEventListener('input', () => {
   historySearchTimer = setTimeout(() => { void startHistorySearch(); }, 250);
   if (appView) renderHistory(appView);
 });
-node('history-mode').addEventListener('change', () => { void startHistorySearch(); });
+for (const button of document.querySelectorAll('[data-history-mode]')) {
+  button.addEventListener('click', () => {
+    if (button.dataset.historyMode === historyMode) return;
+    setHistoryMode(button.dataset.historyMode);
+    void startHistorySearch();
+  });
+}
+setHistoryMode('exact');
+node('lexicon-query').addEventListener('input', () => { if (appView) renderLexicon(appView); });
+node('actions-query').addEventListener('input', () => renderActions(knownActions));
 node('history-variant').addEventListener('change', () => { void loadHistoryText(); });
 node('test-dictation').addEventListener('click', async () => {
   try { await hostInvoke('plugin:phorminx-host|host_action', {kind: 'test-dictation'}); }
@@ -920,7 +1119,30 @@ node('open-feedback').addEventListener('click', async () => {
 });
 node('new-action').addEventListener('click', () => openActionEditor());
 node('new-lexicon').addEventListener('click', () => openLexiconEditor());
-node('new-profile').addEventListener('click', () => openProfileEditor());
+node('per-app-open').addEventListener('click', () => {
+  if (node('per-app-panel').hidden) openPerAppRules();
+  else closePerAppRules(true);
+});
+node('per-app-close').addEventListener('click', () => closePerAppRules(true));
+node('per-app-add').addEventListener('click', () => {
+  node('per-app-empty').hidden = true;
+  node('per-app-fields').hidden = false;
+  openProfileEditor(null);
+});
+window.addEventListener('resize', placePerAppPanel);
+document.addEventListener('scroll', placePerAppPanel, true);
+document.addEventListener('mousedown', (event) => {
+  const panel = node('per-app-panel');
+  if (panel.hidden || panel.contains(event.target) || node('per-app-open').contains(event.target)) return;
+  // The prompt picker opens its own panel over this one.
+  if (event.target.closest('.prompt-panel, .prompt-picker-panel, dialog')) return;
+  closePerAppRules();
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || node('per-app-panel').hidden || document.querySelector('.prompt-panel, .prompt-picker-panel')) return;
+  event.preventDefault();
+  closePerAppRules(true);
+});
 for (const fields of document.querySelectorAll('.provider-fields')) {
   fields.addEventListener('input', () => { providerDirty = true; });
   fields.addEventListener('change', () => { providerDirty = true; });
@@ -971,6 +1193,7 @@ node('setup-start').addEventListener('click', async () => {
   try { await hostInvoke('plugin:phorminx-host|host_action', {kind: 'start-after-setup'}); }
   catch (error) { node('setup-summary').textContent = String(error); }
 });
+node('profile-style').addEventListener('change', syncProfileInstructions);
 node('profile-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   node('profile-result').textContent = 'Saving…';
@@ -979,23 +1202,27 @@ node('profile-form').addEventListener('submit', async (event) => {
       originalExecutable: node('profile-original').value || null,
       executable: node('profile-executable').value.trim(),
       formattingStyle: node('profile-style').value,
-      customInstructions: node('profile-instructions').value.trim() || null,
+      customInstructions: profileInstructions(),
       language: node('profile-language').value.trim() || null,
       insertionPreference: node('profile-insertion').value,
       deny: node('profile-deny').checked,
     });
+    const saved = node('profile-executable').value.trim();
+    profileDraft = false;
+    selectedProfile = saved;
     await refreshApp();
-    showRoute('profiles');
+    await selectProfile(saved, false);
+    node('profile-result').textContent = 'Saved.';
   } catch (error) { node('profile-result').textContent = String(error); }
 });
 node('delete-profile').addEventListener('click', async () => {
   const executable = node('profile-original').value;
-  if (!executable || !window.confirm('Delete this application profile?')) return;
+  if (!executable || !window.confirm(`Delete the rules for ${executable}?`)) return;
   node('profile-result').textContent = 'Deleting…';
   try {
     await hostInvoke('plugin:phorminx-host|host_delete_profile', {executable});
+    selectedProfile = null;
     await refreshApp();
-    showRoute('profiles');
   } catch (error) { node('profile-result').textContent = String(error); }
 });
 node('lexicon-form').addEventListener('submit', async (event) => {
@@ -1011,8 +1238,12 @@ node('lexicon-form').addEventListener('submit', async (event) => {
       casePolicy: node('lexicon-case').value,
       enabled: node('lexicon-enabled').checked,
     });
+    const alias = node('lexicon-alias').value.trim();
+    const canonical = node('lexicon-canonical').value.trim();
     await refreshApp();
-    showRoute('lexicon');
+    const saved = appView?.lexicon.find((item) => item.id === selectedLexiconId) || appView?.lexicon.find((item) => item.alias === alias && item.canonical === canonical);
+    if (saved) openLexiconEditor(saved, false);
+    node('lexicon-result').textContent = 'Saved.';
   } catch (error) { node('lexicon-result').textContent = String(error); }
 });
 node('delete-lexicon').addEventListener('click', async () => {
@@ -1021,8 +1252,8 @@ node('delete-lexicon').addEventListener('click', async () => {
   node('lexicon-result').textContent = 'Deleting…';
   try {
     await hostInvoke('plugin:phorminx-host|host_delete_lexicon', {id});
+    closeLexiconEditor();
     await refreshApp();
-    showRoute('lexicon');
   } catch (error) { node('lexicon-result').textContent = String(error); }
 });
 node('action-form').addEventListener('submit', async (event) => {

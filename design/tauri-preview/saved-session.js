@@ -13,7 +13,7 @@
 
   function duration(seconds) {
     const minutes = Math.max(1, Math.round(seconds / 60));
-    return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+    return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min` : `${minutes} min`;
   }
 
   function sameDay(a, b) {
@@ -39,7 +39,7 @@
   // What the saved list says under a session's title.
   function sessionStatus(session, progress) {
     if (progress && progress.sessionId === session.id && progress.state === 'running') {
-      return `Improving transcript · ${progress.percent || 0}%`;
+      return `Making the final transcript · ${progress.percent || 0}%`;
     }
     switch (session.finalState) {
       case 'done': return 'Final transcript ready';
@@ -122,6 +122,13 @@
       .join(' ');
   }
 
+  // The dashes sit under the changed words, not the punctuation around them:
+  // [before, words, after].
+  function edges(text) {
+    const [, lead, core, trail] = text.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su);
+    return core ? [lead, core, trail] : ['', text, ''];
+  }
+
   // Dashed words changed from the live text; hover shows what was heard live.
   function finalRow(line, live) {
     const row = document.createElement('div');
@@ -137,11 +144,13 @@
       for (const run of wordChanges(heardLive, line.text, true)) {
         if (!run.changed) { text.append(document.createTextNode(`${run.text} `)); continue; }
         if (!run.text) continue;
+        const [lead, core, trail] = edges(run.text);
         const fixed = document.createElement('span');
         fixed.className = 'fixed-word';
-        fixed.textContent = run.text;
+        fixed.textContent = core;
         fixed.title = run.heard ? `Heard live as: ${run.heard}` : 'Live text had nothing here';
-        text.append(fixed, document.createTextNode(' '));
+        if (lead) text.append(lead);
+        text.append(fixed, `${trail} `);
       }
     } else {
       text.textContent = line.text;
@@ -204,7 +213,7 @@
     let message = '';
     const running = progress && progress.state === 'running';
     if (running) {
-      message = `Improving the transcript · ${progress.percent || 0}%. ${progress.detail || ''}`;
+      message = `Making the final transcript · ${progress.percent || 0}%. ${progress.detail || ''}`;
     } else if (final.state === 'done') {
       message = `Final transcript. ${final.detail || ''}`;
     } else if (final.state === 'pending' || final.state === 'running') {
@@ -384,7 +393,7 @@
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
     else wire();
-    window.PhorminxSaved = {render, sessionStatus, sessionLine};
+    window.PhorminxSaved = {render, sessionStatus, sessionLine, day, time};
   }
-  if (typeof module !== 'undefined') module.exports = {wordChanges, sessionStatus, day, duration};
+  if (typeof module !== 'undefined') module.exports = {wordChanges, sessionStatus, day, duration, edges};
 })();
