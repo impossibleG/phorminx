@@ -7890,6 +7890,7 @@ fn process_transcript(
         .transpose()
         .ok()
         .flatten();
+    let mut model_formatted = false;
     let (selected, cleaned_text) = match &formatting.profile {
         FormatProfile::Raw => (raw_text.clone(), None),
         FormatProfile::Light => (normalized_text.clone(), None),
@@ -7918,6 +7919,7 @@ fn process_transcript(
                                         document_disposition(result.disposition)
                                     ));
                                 }
+                                model_formatted = result.model.is_some();
                                 let cleaned = result.model.as_ref().map(|_| result.text.clone());
                                 (result.text, cleaned)
                             }
@@ -7944,7 +7946,10 @@ fn process_transcript(
                                     .push(format!("ollama_fallback:{}", fallback_label(&reason)));
                                 (normalized_text.clone(), None)
                             }
-                            _ => (outcome.text.clone(), Some(outcome.text)),
+                            _ => {
+                                model_formatted = outcome.completed > 0;
+                                (outcome.text.clone(), Some(outcome.text))
+                            }
                         }
                     }
                 }
@@ -7955,6 +7960,7 @@ fn process_transcript(
             }
         }
     };
+    terminal.formatting_style = applied_formatting(&formatting.profile, model_formatted);
     let formatting_time = formatting_started.elapsed();
     transcript.text = selected;
     ProcessedTranscript {
@@ -7969,6 +7975,19 @@ fn process_transcript(
         app_executable: app_executable.map(str::to_owned),
         lifecycle: None,
         terminal,
+    }
+}
+
+/// The style that produced the selected output, as History shows it: `None`
+/// when the speech was kept as heard, or when the model did not format it.
+fn applied_formatting(profile: &FormatProfile, model_formatted: bool) -> Option<FormattingStyle> {
+    match profile {
+        FormatProfile::Raw => None,
+        FormatProfile::Light => Some(FormattingStyle::Light),
+        FormatProfile::Balanced => model_formatted.then_some(FormattingStyle::Balanced),
+        FormatProfile::Strong => model_formatted.then_some(FormattingStyle::Strong),
+        FormatProfile::Structured => model_formatted.then_some(FormattingStyle::Structured),
+        FormatProfile::Custom(_) => model_formatted.then_some(FormattingStyle::Custom),
     }
 }
 
@@ -10682,6 +10701,7 @@ mod composition_tests {
             peak_retained_audio_ms: Some(120_000),
             formatting_chunk_count: Some(3),
             auto_stopped: Some(false),
+            formatting_style: Some(FormattingStyle::Balanced),
         };
         processed.lifecycle = Some(LifecycleTiming {
             release: ReleaseTiming {
@@ -10717,6 +10737,52 @@ mod composition_tests {
         );
         drop(persistence);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn history_keeps_a_style_only_when_it_formatted_the_text() {
+        let custom = FormatProfile::Custom("Write it as a haiku.".to_owned());
+        assert_eq!(applied_formatting(&FormatProfile::Raw, false), None);
+        assert_eq!(
+            applied_formatting(&FormatProfile::Light, false),
+            Some(FormattingStyle::Light)
+        );
+        for (profile, style) in [
+            (FormatProfile::Balanced, FormattingStyle::Balanced),
+            (FormatProfile::Strong, FormattingStyle::Strong),
+            (FormatProfile::Structured, FormattingStyle::Structured),
+            (custom, FormattingStyle::Custom),
+        ] {
+            assert_eq!(applied_formatting(&profile, true), Some(style));
+            assert_eq!(applied_formatting(&profile, false), None);
+        }
+
+        let process = |profile| {
+            process_transcript(
+                transcript("hello there"),
+                "en",
+                &WorkerFormatting {
+                    passes: 1,
+                    profile,
+                    model: None,
+                    model_identity: None,
+                    keep_alive: KeepAlive::UnloadAfterRequest,
+                },
+                None,
+                &[],
+                None,
+                &CancellationToken::new(),
+            )
+        };
+        assert_eq!(process(FormatProfile::Raw).terminal.formatting_style, None);
+        assert_eq!(
+            process(FormatProfile::Light).terminal.formatting_style,
+            Some(FormattingStyle::Light)
+        );
+        // The model could not be reached, so the plain text was kept.
+        let fallback = process(FormatProfile::Balanced);
+        assert_eq!(fallback.terminal.formatting_style, None);
+        assert_eq!(fallback.cleaned_text, None);
     }
 
     #[test]

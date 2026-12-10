@@ -523,6 +523,8 @@ pub struct UiHistoryItem {
     pub worker_queue_duration_ms: Option<u64>,
     pub release_to_insert_duration_ms: Option<u64>,
     pub warnings: Vec<String>,
+    /// The style that formatted the text, when one did and it was kept.
+    pub formatting_style: Option<FormattingStyle>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1429,6 +1431,7 @@ fn history_item(summary: HistorySummary) -> UiHistoryItem {
         worker_queue_duration_ms: summary.timings.worker_queue_duration_ms,
         release_to_insert_duration_ms: summary.timings.release_to_insert_duration_ms,
         warnings: summary.warnings,
+        formatting_style: summary.terminal.formatting_style,
     }
 }
 

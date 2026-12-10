@@ -71,6 +71,7 @@ fn terminal_metadata() -> TerminalMetadata {
         peak_retained_audio_ms: Some(31_250),
         formatting_chunk_count: Some(8),
         auto_stopped: Some(false),
+        formatting_style: Some(FormattingStyle::Balanced),
     }
 }
 
@@ -140,13 +141,14 @@ fn additive_timings_are_compatible_with_old_schema_one_reads_and_writes() {
                  'checkpoint_repair_count',
                  'peak_retained_audio_ms',
                  'formatting_chunk_count',
-                 'auto_stopped'
+                 'auto_stopped',
+                 'formatting_style'
              )",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(timing_column_count, 8);
+    assert_eq!(timing_column_count, 9);
     old_binary
         .execute(
             "INSERT INTO dictation_history(
@@ -367,6 +369,42 @@ fn terminal_metadata_round_trips_without_changing_legacy_records() {
         metadata
     );
     assert_eq!(history.terminal_metadata(i64::MAX).unwrap(), None);
+}
+
+#[test]
+fn a_formatting_style_this_build_cannot_read_counts_as_not_kept() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("history.sqlite3");
+    let database = Persistence::open(&path).unwrap();
+    database
+        .history()
+        .set_retention(RetentionPolicy::Indefinite, NOW)
+        .unwrap();
+    let id = database
+        .history()
+        .insert_with_terminal_metadata(&draft(NOW, "styled"), &terminal_metadata())
+        .unwrap()
+        .unwrap();
+    drop(database);
+
+    for value in ["'from-a-later-build'", "CAST(x'80' AS TEXT)", "7"] {
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute(
+            &format!("UPDATE dictation_history SET formatting_style = {value} WHERE id = ?1"),
+            [id],
+        )
+        .unwrap();
+        drop(raw);
+
+        let database = Persistence::open(&path).unwrap();
+        let history = database.history();
+        let expected = TerminalMetadata {
+            formatting_style: None,
+            ..terminal_metadata()
+        };
+        assert_eq!(history.summary(id).unwrap().unwrap().terminal, expected);
+        assert_eq!(history.terminal_metadata(id).unwrap(), Some(expected));
+    }
 }
 
 #[test]

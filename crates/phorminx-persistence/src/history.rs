@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::{PersistenceError, Result};
+use crate::{FormattingStyle, PersistenceError, Result};
 
 const HOUR_MS: i64 = 60 * 60 * 1_000;
 
@@ -76,7 +76,7 @@ pub struct TimingMetadata {
     pub release_to_insert_duration_ms: Option<u64>,
 }
 
-/// Content-free terminal facts emitted by the extended-dictation pipeline.
+/// Content-free terminal facts emitted by the dictation pipeline.
 ///
 /// Every field is optional so records written by older binaries remain
 /// distinguishable from sessions that observed a value of zero or `false`.
@@ -87,6 +87,10 @@ pub struct TerminalMetadata {
     pub peak_retained_audio_ms: Option<u64>,
     pub formatting_chunk_count: Option<u64>,
     pub auto_stopped: Option<bool>,
+    /// The style that produced the selected output. `None` when the speech
+    /// was kept as heard, when formatting did not apply, or for a record
+    /// written before this was kept.
+    pub formatting_style: Option<FormattingStyle>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,10 +241,10 @@ impl<'connection> HistoryRepository<'connection> {
                  audio_finalization_duration_ms, worker_queue_duration_ms, \
                  release_to_insert_duration_ms, warnings_json, checkpoint_count, \
                  checkpoint_repair_count, peak_retained_audio_ms, formatting_chunk_count, \
-                 auto_stopped\
+                 auto_stopped, formatting_style\
              ) VALUES (\
                  ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
-                 ?16, ?17, ?18, ?19, ?20\
+                 ?16, ?17, ?18, ?19, ?20, ?21\
              )",
             params![
                 draft.created_at_ms,
@@ -263,6 +267,7 @@ impl<'connection> HistoryRepository<'connection> {
                 u64_to_i64(terminal.peak_retained_audio_ms)?,
                 u64_to_i64(terminal.formatting_chunk_count)?,
                 terminal.auto_stopped.map(i64::from),
+                terminal.formatting_style.map(FormattingStyle::as_db),
             ],
         )?;
         let id = transaction.last_insert_rowid();
@@ -405,7 +410,10 @@ impl<'connection> HistoryRepository<'connection> {
         self.connection
             .query_row(
                 "SELECT checkpoint_count, checkpoint_repair_count, peak_retained_audio_ms, \
-                        formatting_chunk_count, auto_stopped \
+                        formatting_chunk_count, auto_stopped, \
+                        CASE WHEN phorminx_is_valid_text(formatting_style) \
+                                  AND length(CAST(formatting_style AS BLOB)) <= 32 \
+                             THEN formatting_style END \
                  FROM dictation_history WHERE id = ?1",
                 [id],
                 map_terminal_metadata,
@@ -553,7 +561,10 @@ const SUMMARY_SELECT: &str = "SELECT id, \
                 AND length(CAST(normalized_text AS BLOB)) <= ?3, \
             phorminx_is_valid_text(cleaned_text) AND length(CAST(cleaned_text AS BLOB)) <= ?3, \
             phorminx_is_valid_text(selected_output) \
-                AND length(CAST(selected_output AS BLOB)) <= ?3 \
+                AND length(CAST(selected_output AS BLOB)) <= ?3, \
+            CASE WHEN phorminx_is_valid_text(formatting_style) \
+                           AND length(CAST(formatting_style AS BLOB)) <= ?4 \
+                 THEN formatting_style END \
      FROM dictation_history";
 
 #[derive(Debug)]
@@ -568,6 +579,7 @@ struct EncodedSummary {
     warnings_json: Option<String>,
     terminal: [Option<i64>; 5],
     variants: [bool; 4],
+    formatting_style: Option<String>,
 }
 
 fn map_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncodedSummary> {
@@ -596,6 +608,7 @@ fn map_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncodedSummary> {
             row.get(18)?,
         ],
         variants: [row.get(19)?, row.get(20)?, row.get(21)?, row.get(22)?],
+        formatting_style: row.get(23)?,
     })
 }
 
@@ -624,7 +637,7 @@ fn decode_summary(encoded: EncodedSummary) -> Result<HistorySummary> {
             release_to_insert_duration_ms: i64_to_u64(encoded.timings[6])?,
         },
         warnings,
-        terminal: decode_terminal_values(encoded.terminal)?,
+        terminal: decode_terminal_values(encoded.terminal, encoded.formatting_style)?,
         variants: HistoryVariantAvailability {
             raw: encoded.variants[0],
             normalized: encoded.variants[1],
@@ -662,27 +675,41 @@ fn decode_summary_warnings(json: Option<String>) -> Result<Vec<String>> {
     Ok(warnings)
 }
 
-fn map_terminal_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<[Option<i64>; 5]> {
-    Ok([
-        row.get(0)?,
-        row.get(1)?,
-        row.get(2)?,
-        row.get(3)?,
-        row.get(4)?,
-    ])
+type EncodedTerminal = ([Option<i64>; 5], Option<String>);
+
+fn map_terminal_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<EncodedTerminal> {
+    Ok((
+        [
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ],
+        row.get(5)?,
+    ))
 }
 
-fn decode_terminal_metadata(encoded: [Option<i64>; 5]) -> Result<TerminalMetadata> {
-    decode_terminal_values(encoded)
+fn decode_terminal_metadata(
+    (values, formatting_style): EncodedTerminal,
+) -> Result<TerminalMetadata> {
+    decode_terminal_values(values, formatting_style)
 }
 
-fn decode_terminal_values(encoded: [Option<i64>; 5]) -> Result<TerminalMetadata> {
+fn decode_terminal_values(
+    encoded: [Option<i64>; 5],
+    formatting_style: Option<String>,
+) -> Result<TerminalMetadata> {
     Ok(TerminalMetadata {
         checkpoint_count: i64_to_u64(encoded[0])?,
         checkpoint_repair_count: i64_to_u64(encoded[1])?,
         peak_retained_audio_ms: i64_to_u64(encoded[2])?,
         formatting_chunk_count: i64_to_u64(encoded[3])?,
         auto_stopped: encoded[4].map(bool_from_i64).transpose()?,
+        // A style this build does not know reads as not kept.
+        formatting_style: formatting_style
+            .as_deref()
+            .and_then(|value| FormattingStyle::from_db(value).ok()),
     })
 }
 

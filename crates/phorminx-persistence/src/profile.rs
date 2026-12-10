@@ -1,6 +1,7 @@
 use std::fmt;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use crate::{PersistenceError, Result};
 
@@ -26,7 +27,8 @@ impl fmt::Display for ExecutableIdentity {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum FormattingStyle {
     Raw,
     Light,
@@ -37,7 +39,7 @@ pub enum FormattingStyle {
 }
 
 impl FormattingStyle {
-    fn as_db(self) -> &'static str {
+    pub(crate) fn as_db(self) -> &'static str {
         match self {
             Self::Raw => "raw",
             Self::Light => "light",
@@ -48,7 +50,7 @@ impl FormattingStyle {
         }
     }
 
-    fn from_db(value: &str) -> rusqlite::Result<Self> {
+    pub(crate) fn from_db(value: &str) -> rusqlite::Result<Self> {
         match value {
             "raw" => Ok(Self::Raw),
             "light" => Ok(Self::Light),

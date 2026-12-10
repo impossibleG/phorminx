@@ -137,6 +137,8 @@ pub struct HistoryItemView {
     pub duration_ms: Option<u64>,
     /// Why AI formatting did not apply, when it did not.
     pub formatting_note: Option<String>,
+    /// The style that formatted the text, when one did and it was kept.
+    pub formatting_style: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -165,6 +167,11 @@ pub struct LexiconItemView {
 pub struct ProfileItemView {
     pub executable: String,
     pub summary: String,
+    /// What Settings › Dictation › Per-app rules shows on each row.
+    pub formatting_style: &'static str,
+    pub language: Option<String>,
+    pub insertion_preference: &'static str,
+    pub deny: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -178,18 +185,23 @@ pub struct ProfileDetailView {
     pub deny: bool,
 }
 
+/// A formatting style as the window names it.
+const fn formatting_style_name(style: phorminx_persistence::FormattingStyle) -> &'static str {
+    match style {
+        phorminx_persistence::FormattingStyle::Raw => "raw",
+        phorminx_persistence::FormattingStyle::Light => "light",
+        phorminx_persistence::FormattingStyle::Balanced => "balanced",
+        phorminx_persistence::FormattingStyle::Strong => "strong",
+        phorminx_persistence::FormattingStyle::Structured => "structured",
+        phorminx_persistence::FormattingStyle::Custom => "custom",
+    }
+}
+
 impl From<&crate::ui_bridge::UiProfileItem> for ProfileDetailView {
     fn from(value: &crate::ui_bridge::UiProfileItem) -> Self {
         Self {
             executable: value.executable.clone(),
-            formatting_style: match value.formatting_style {
-                phorminx_persistence::FormattingStyle::Raw => "raw",
-                phorminx_persistence::FormattingStyle::Light => "light",
-                phorminx_persistence::FormattingStyle::Balanced => "balanced",
-                phorminx_persistence::FormattingStyle::Strong => "strong",
-                phorminx_persistence::FormattingStyle::Structured => "structured",
-                phorminx_persistence::FormattingStyle::Custom => "custom",
-            },
+            formatting_style: formatting_style_name(value.formatting_style),
             custom_instructions: value.custom_instructions.clone(),
             language: value.language.clone(),
             insertion_preference: match value.insertion_preference {
@@ -318,6 +330,7 @@ impl From<&UiSnapshot> for AppView {
                     target_app: item.target_executable.clone(),
                     duration_ms: item.audio_duration_ms,
                     formatting_note: crate::review::formatting_summary(&item.warnings),
+                    formatting_style: item.formatting_style.map(formatting_style_name),
                 })
                 .collect(),
             lexicon: value
@@ -341,9 +354,16 @@ impl From<&UiSnapshot> for AppView {
             profiles: value
                 .profiles
                 .iter()
-                .map(|item| ProfileItemView {
-                    executable: item.executable.clone(),
-                    summary: item.summary(),
+                .map(|item| {
+                    let detail = ProfileDetailView::from(item);
+                    ProfileItemView {
+                        executable: item.executable.clone(),
+                        summary: item.summary(),
+                        formatting_style: detail.formatting_style,
+                        language: detail.language,
+                        insertion_preference: detail.insertion_preference,
+                        deny: detail.deny,
+                    }
                 })
                 .collect(),
             settings: AppSettingsView {

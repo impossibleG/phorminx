@@ -60,7 +60,7 @@ CREATE TABLE app_profiles (
 );
 "#;
 
-const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 8] = [
+const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 9] = [
     (
         "audio_finalization_duration_ms",
         "ALTER TABLE dictation_history ADD COLUMN audio_finalization_duration_ms INTEGER",
@@ -92,6 +92,10 @@ const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 8] = [
     (
         "auto_stopped",
         "ALTER TABLE dictation_history ADD COLUMN auto_stopped INTEGER CHECK (auto_stopped IN (0, 1))",
+    ),
+    (
+        "formatting_style",
+        "ALTER TABLE dictation_history ADD COLUMN formatting_style TEXT",
     ),
 ];
 
