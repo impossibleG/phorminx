@@ -1239,7 +1239,7 @@ function renderRegistry(entries) {
       button.type = 'button';
       button.addEventListener('click', () => void installRegistryModel(entry));
       row.append(button);
-    } else if (entry.installed && (entry.family === 'ocr' || (!entry.usedBy.length && (entry.family === 'ollama' || entry.family === 'whisper')))) {
+    } else if (entry.installed && !entry.usedBy.length && ['ollama', 'whisper', 'ocr'].includes(entry.family)) {
       const button = makeElement('button', 'quiet', 'Remove');
       button.type = 'button';
       button.addEventListener('click', () => void removeRegistryModel(entry));

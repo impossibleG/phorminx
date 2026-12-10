@@ -162,6 +162,8 @@
   let finalKey = '';
   let assistantKey = '';
   let summaryKey = '';
+  // Moved into the final transcript, so it is kept here while rows are replaced.
+  let footnoteNode = null;
   let lastMeeting = null;
   let exported = '';
 
@@ -178,7 +180,11 @@
     byId('saved-final').hidden = tab !== 'final';
     byId('saved-transcript').hidden = tab !== 'live';
     byId('saved-summary').hidden = tab !== 'summary';
-    byId('saved-footnote').hidden = tab !== 'final' || !byId('saved-final').querySelector('.fixed-word');
+    // The footnote sits right under the final transcript's last line.
+    footnoteNode = footnoteNode || byId('saved-footnote');
+    const footnote = footnoteNode;
+    if (footnote.parentElement !== byId('saved-final')) byId('saved-final').append(footnote);
+    footnote.hidden = tab !== 'final' || !byId('saved-final').querySelector('.fixed-word');
   }
 
   function availableTabs(meeting) {

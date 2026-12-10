@@ -424,7 +424,6 @@ main .saved-toast [hidden]{display:none}
 .saved-ask-form{display:flex;gap:6px}
 .saved-ask-form input{flex:1;min-width:0}
 main .saved-menu .saved-ask-form button{flex-direction:row;align-items:center;background:#c69767;color:#0e1113;font-weight:600;padding:7px 12px}
-.saved-summary{padding:4px 2px}
 :root[data-theme="light"] #saved-ask{border-color:#b9b7b0}
 
 /* Settings › Meetings: SAVING inside the Translation card; Commentary every and Save beside the instructions. */
@@ -434,3 +433,54 @@ main .saved-menu .saved-ask-form button{flex-direction:row;align-items:center;ba
 .assistant-side{display:flex;flex-direction:column;gap:12px;padding-top:20px}
 .assistant-side label{display:flex;flex-direction:column;gap:6px}
 .assistant-side button{align-self:flex-start}
+
+/* Models page table: rows keep the four columns of the head. */
+.model-table .model-row>*{grid-column:auto;grid-row:auto}
+.model-table .model-row>button{justify-self:start}
+
+/* Settings › Meetings: the Assistant card spans the page. */
+.settings-panel .setting-card.assistant-card{grid-column:1/-1}
+
+/* Settings › Models: two cards of label | list rows, then Memory use with Save. */
+#models-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+#models-form .setting-card h2{margin:2px 0 10px}
+#models-form .setting-form{gap:0}
+.settings-panel #models-form .setting-form>label{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:12px;border-top:1px solid #30363b;padding:12px 0;font-size:13px;color:inherit}
+#models-form .memory-row{grid-column:1/-1;min-height:0;padding-top:16px;padding-bottom:16px}
+#models-form .memory-row select{width:260px}
+#models-form .memory-row strong{font-weight:500;font-size:13px}
+:root[data-theme="light"] .settings-panel #models-form .setting-form>label{border-color:#b9b7b0}
+@media(max-width:1000px){#models-form{grid-template-columns:1fr}}
+
+/* Settings › Dictation: model line under a divider, Change as a link. */
+.settings-panel .model-summary{border-top:1px solid #30363b;padding-top:12px;margin-top:2px}
+.settings-panel .model-summary button{border:0;background:transparent;color:#c69767;text-decoration:underline;padding:0}
+:root[data-theme="light"] .settings-panel .model-summary{border-color:#b9b7b0}
+:root[data-theme="light"] .settings-panel .model-summary button{color:#815026}
+
+/* Saved sessions: list rows, heading, segmented tabs and the summary, as in the mockup. */
+main .session-list button{border:0;border-bottom:1px solid #30363b;border-left:2px solid transparent;border-radius:0;background:transparent;padding:14px 17px}
+main .session-list button.active{border-left-color:#c69767;background:#22282c}
+.saved-heading #saved-title{font-size:20px;font-weight:450;padding:0;border:0;margin:0 0 4px}
+main .saved-tabs button{border:0;border-radius:4px;background:transparent;color:#a8adb0;padding:7px 14px;font-size:12px}
+main .saved-tabs button.active{background:#2a3135;color:#e8e5dd}
+.saved-summary{font-size:13px;line-height:1.6}
+.saved-summary h1,.saved-summary h2,.saved-summary h3{font-size:13px;font-weight:600;padding:0;border:0;margin:14px 0 5px}
+.saved-summary>:first-child,.saved-summary>:first-child>:first-child{margin-top:0}
+.saved-ask-entry .markdown{font-size:12.5px;line-height:1.5}
+.saved-ask-entry.question .markdown{color:inherit;font-weight:500}
+:root[data-theme="light"] main .session-list button{border-bottom-color:#b9b7b0}
+:root[data-theme="light"] main .session-list button.active{background:#eae7e0;border-left-color:#815026}
+:root[data-theme="light"] .saved-tabs{background:#eae7e0}
+:root[data-theme="light"] main .saved-tabs button{color:#555b60}
+:root[data-theme="light"] main .saved-tabs button.active{background:#f7f5f0;color:#202326}
+.saved-head{border-bottom:0;padding:22px 26px 10px}
+.saved-detail .saved-note{margin-left:26px;margin-right:26px}
+.saved-detail .saved-tabs{margin-left:26px}
+.saved-detail #saved-final,.saved-detail #saved-transcript,.saved-detail #saved-summary{padding-left:26px;padding-right:26px}
+.saved-detail .saved-footnote{padding-left:26px}
+.saved-line{grid-template-columns:72px 76px minmax(0,1fr);border-bottom:0;font-size:13.5px;padding:8px 0}
+.saved-lines .saved-footnote{border-top:0;padding:10px 0 0}
+.assistant-card .assistant-side.setting-form{display:flex;flex-direction:column;gap:12px;grid-template-columns:none}
+#models-form .memory-row .primary,.assistant-side .primary{background:#c69767;color:#0e1113;border-color:#c69767;font-weight:600;padding:9px 18px;font-size:12px}
+:root[data-theme="light"] #models-form .memory-row .primary,:root[data-theme="light"] .assistant-side .primary{background:#815026;color:#fff;border-color:#815026}
