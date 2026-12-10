@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS meeting_final_segments (
  PRIMARY KEY(session_id, sequence),
  CHECK(start_sample >= 0 AND end_sample >= start_sample)
 );
+CREATE TABLE IF NOT EXISTS meeting_summaries (
+ session_id INTEGER PRIMARY KEY REFERENCES meeting_sessions(id) ON DELETE CASCADE,
+ text TEXT NOT NULL,
+ written_by TEXT NOT NULL DEFAULT ''
+);
 "#;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -164,6 +169,29 @@ impl<'a> MeetingFinalRepository<'a> {
         )? > 0)
     }
 
+    /// The meeting's summary (Saved sessions › Summary), replacing any earlier one.
+    pub fn set_summary(&self, session_id: i64, text: &str, written_by: &str) -> Result<()> {
+        let text: String = text.trim().chars().take(MAX_LINE_BYTES / 4).collect();
+        let written_by: String = written_by.chars().take(80).collect();
+        self.connection.execute(
+            "INSERT INTO meeting_summaries(session_id,text,written_by) VALUES(?1,?2,?3)              ON CONFLICT(session_id) DO UPDATE SET text=excluded.text,written_by=excluded.written_by",
+            params![session_id, text, written_by],
+        )?;
+        Ok(())
+    }
+
+    /// The summary and who wrote it, if one was written.
+    pub fn summary(&self, session_id: i64) -> Result<Option<(String, String)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT text,written_by FROM meeting_summaries WHERE session_id=?1",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// The audio was deleted; the final transcript and its state stay.
     pub fn forget_audio(&self, session_id: i64) -> Result<bool> {
         Ok(self.connection.execute(
@@ -281,6 +309,21 @@ mod tests {
             text: text.into(),
             heard: None,
         }
+    }
+
+    #[test]
+    fn summary_is_kept_per_session_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Persistence::open(dir.path().join("p.db")).unwrap();
+        db.history()
+            .set_retention(RetentionPolicy::Indefinite, 1)
+            .unwrap();
+        let id = db.meetings().create("Sync", "mic", 1).unwrap().unwrap();
+        let finals = db.meeting_final();
+        assert_eq!(finals.summary(id).unwrap(), None);
+        finals.set_summary(id, " first ", "qwen").unwrap();
+        finals.set_summary(id, "second", "Claude").unwrap();
+        assert_eq!(finals.summary(id).unwrap(), Some(("second".into(), "Claude".into())));
     }
 
     #[test]

@@ -401,6 +401,9 @@ struct AiLinkState {
     runner: Arc<dyn Runner>,
     /// Replies waiting for the local answer to finish before they are saved.
     unsaved: VecDeque<(i64, AiProvider, String)>,
+    /// The meeting whose end-of-meeting summary the link is writing; its
+    /// next reply becomes that saved session's Summary.
+    summary_for: Option<i64>,
     /// Test hook: use this program instead of the detected CLI.
     program: Option<std::path::PathBuf>,
 }
@@ -417,6 +420,7 @@ impl AiLinkState {
             store,
             runner: Arc::new(ProcessRunner),
             unsaved: VecDeque::new(),
+            summary_for: None,
             program: None,
         }
     }
@@ -1364,10 +1368,6 @@ impl Host {
                 || keep.keep_recording != crate::settings::RecordingRetention::AfterFinal);
         let mut record_to = None;
         if record {
-            // A new meeting comes first; a final transcript in progress waits.
-            if let Some(job) = self.final_job.take() {
-                self.final_queue.push_front(job.session_id);
-            }
             match meeting_recording::new_folder_name().and_then(|name| {
                 let folder = meeting_recording::recordings_dir(directory).join(&name);
                 std::fs::create_dir_all(&folder)
@@ -1440,10 +1440,8 @@ impl Host {
                         let now = now_ms();
                         const DAY_MS: i64 = 24 * 60 * 60 * 1000;
                         let (keep_until, delete_after) = match keep.keep_recording {
-                            // Kept a week at most in case the final transcript fails.
-                            crate::settings::RecordingRetention::AfterFinal => {
-                                (Some(now + 7 * DAY_MS), true)
-                            }
+                            // Deleted once the final transcript is done.
+                            crate::settings::RecordingRetention::AfterFinal => (None, true),
                             crate::settings::RecordingRetention::ThirtyDays => {
                                 (Some(now + 30 * DAY_MS), false)
                             }
@@ -1491,6 +1489,21 @@ impl Host {
         }
         self.audio = Some(service);
         self.view.capture = CaptureState::Starting;
+        if !note {
+            // Settings › Meetings › "Commentary every"; the companion can change
+            // it for this meeting only.
+            let seconds = settings.meetings.commentary_interval_secs;
+            if (AUTO_COMMENTARY_MIN_SECS..=AUTO_COMMENTARY_MAX_SECS).contains(&seconds) {
+                self.view.auto_commentary_interval_secs = seconds;
+            }
+            // Settings › Models › "Meeting assistant": an AI link answers from the start.
+            if !settings.meetings.assistant.is_empty()
+                && self.view.session_id.is_some()
+                && let Err(message) = self.set_ai_link(Some(settings.meetings.assistant.clone()))
+            {
+                self.view.ai_link_notice = message;
+            }
+        }
         Ok(())
     }
     fn audio_event(&mut self, event: MeetingAudioEvent) -> Result<(), String> {
@@ -3339,6 +3352,7 @@ impl Host {
         let label = link.provider().label();
         self.view.ai_link_notice = match link.send(LinkEvent::MeetingEnded { transcript }) {
             Ok(()) => {
+                self.ai.summary_for = self.ai.session;
                 format!("Meeting ended. {label} is writing the summary; nothing else is sent.")
             }
             Err(error) => error,
@@ -3454,7 +3468,7 @@ impl Host {
                 };
                 if self.view.session_id == Some(session) {
                     self.view.messages.push(ChatLine {
-                        role: label,
+                        role: label.clone(),
                         text: text.clone(),
                         status: "complete".into(),
                         kind: "ai-link".into(),
@@ -3465,6 +3479,15 @@ impl Host {
                         self.view
                             .messages
                             .drain(..self.view.messages.len() - VISIBLE_MESSAGES);
+                    }
+                }
+                if self.ai.summary_for == Some(session) {
+                    self.ai.summary_for = None;
+                    if self.view.history_enabled {
+                        let _ = self.db.meeting_final().set_summary(session, &text, &label);
+                        if self.view.saved_session && self.view.session_id == Some(session) {
+                            self.load_final_view(session);
+                        }
                     }
                 }
                 if self.view.history_enabled {
@@ -3594,9 +3617,7 @@ impl Host {
                 self.describe_sessions();
             }
         }
-        // Never during a meeting: live recognition comes first.
-        let capturing = self.audio.is_some() && !self.note_capture;
-        while self.final_job.is_none() && !capturing {
+        while self.final_job.is_none() {
             let Some(id) = self.final_queue.pop_front() else {
                 break;
             };
@@ -3712,6 +3733,12 @@ impl Host {
             vocabulary_hint: phorminx_whisper::vocabulary_hint(words.iter().map(String::as_str)),
             words,
             cleanup_model,
+            // The Meeting assistant (Settings › Models) writes the summary. When
+            // it is an AI link, the link wrote it when the meeting ended.
+            summary_model: (settings.meetings.assistant.is_empty()
+                && self.config.provider.kind == ProviderKind::Ollama)
+                .then(|| self.config.provider.model.trim().to_owned())
+                .filter(|model| !model.is_empty()),
             delete_audio_after: record.delete_after_final,
         }))
     }
@@ -3803,12 +3830,18 @@ impl Host {
         self.view.final_detail.clear();
         self.view.recording_kept = false;
         self.view.recording_until_ms = None;
+        self.view.summary.clear();
+        self.view.summary_by.clear();
     }
 
     /// The opened saved session's final transcript and kept audio.
     fn load_final_view(&mut self, id: i64) {
         self.clear_final_view();
         let finals = self.db.meeting_final();
+        if let Ok(Some((summary, by))) = finals.summary(id) {
+            self.view.summary = summary;
+            self.view.summary_by = by;
+        }
         let Ok(Some(record)) = finals.recording(id) else {
             return;
         };

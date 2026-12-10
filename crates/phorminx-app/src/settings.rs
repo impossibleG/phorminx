@@ -438,6 +438,15 @@ pub struct MeetingSettings {
     pub cleanup_model: String,
     #[serde(deserialize_with = "lenient")]
     pub keep_recording: RecordingRetention,
+    /// Who answers in meetings by default: empty for the local model chosen
+    /// as the Meeting assistant, or `claude`, `codex` or `connected` for an AI
+    /// link that the meeting starts with.
+    pub assistant: String,
+    /// How often commentary runs, in seconds, unless the companion changes it
+    /// for one meeting.
+    pub commentary_interval_secs: u32,
+    /// The format listed first in Saved sessions › Download: `markdown` or `text`.
+    pub download_format: String,
 }
 
 impl Default for MeetingSettings {
@@ -449,6 +458,9 @@ impl Default for MeetingSettings {
             fix_unclear_words: true,
             cleanup_model: String::new(),
             keep_recording: RecordingRetention::AfterFinal,
+            assistant: String::new(),
+            commentary_interval_secs: 30,
+            download_format: "markdown".to_owned(),
         }
     }
 }

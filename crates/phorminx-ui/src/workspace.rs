@@ -226,6 +226,9 @@ pub struct WorkspaceSnapshot {
     pub recording_kept: bool,
     /// When that audio is deleted; None keeps it until the session is deleted.
     pub recording_until_ms: Option<i64>,
+    /// The opened saved session's summary, and who wrote it.
+    pub summary: String,
+    pub summary_by: String,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceEvent {

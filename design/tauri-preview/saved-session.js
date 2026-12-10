@@ -161,6 +161,7 @@
   let tabFor = '';
   let finalKey = '';
   let assistantKey = '';
+  let summaryKey = '';
   let lastMeeting = null;
   let exported = '';
 
@@ -176,7 +177,7 @@
     }
     byId('saved-final').hidden = tab !== 'final';
     byId('saved-transcript').hidden = tab !== 'live';
-    byId('saved-assistant').hidden = tab !== 'assistant';
+    byId('saved-summary').hidden = tab !== 'summary';
     byId('saved-footnote').hidden = tab !== 'final' || !byId('saved-final').querySelector('.fixed-word');
   }
 
@@ -184,7 +185,7 @@
     const tabs = [];
     if ((meeting.savedFinal?.lines || []).length) tabs.push('final');
     tabs.push('live');
-    if ((meeting.messages || []).some((message) => message.text)) tabs.push('assistant');
+    if (meeting.savedFinal?.summary) tabs.push('summary');
     return tabs;
   }
 
@@ -193,45 +194,34 @@
     const progress = meeting.finalTranscript && meeting.finalTranscript.sessionId === meeting.sessionId ? meeting.finalTranscript : null;
     const note = byId('saved-final-note');
     const text = byId('saved-final-text');
-    const actionButton = byId('saved-final-action');
     const bar = byId('saved-final-progress');
     let message = '';
-    let action = '';
     const running = progress && progress.state === 'running';
     if (running) {
       message = `Improving the transcript · ${progress.percent || 0}%. ${progress.detail || ''}`;
     } else if (final.state === 'done') {
       message = `Final transcript. ${final.detail || ''}`;
-      if (final.recordingKept) action = 'Make it again';
     } else if (final.state === 'pending' || final.state === 'running') {
       message = 'The final transcript is waiting to start.';
     } else if (final.state === 'failed') {
       message = `The final transcript could not be made. ${final.detail || ''}`;
-      if (final.recordingKept) action = 'Try again';
     } else if (final.state === 'off') {
       message = final.detail || 'Live transcript only. The final transcript was off for this meeting.';
-      if (final.recordingKept) action = 'Make final transcript';
-    }
-    let audio = '';
-    if (final.recordingKept) {
-      audio = final.recordingUntilMs ? `Audio kept until ${day(final.recordingUntilMs)}.` : final.state === 'done' ? 'Audio kept until you delete it.' : 'Audio kept until the final transcript is made.';
     }
     text.textContent = message;
-    actionButton.hidden = !action;
-    actionButton.textContent = action;
-    byId('saved-audio-text').textContent = audio;
-    byId('saved-audio-line').hidden = !audio;
-    text.parentElement.hidden = !message;
-    byId('saved-delete-audio').hidden = !final.recordingKept;
     bar.hidden = !running;
     if (running) bar.querySelector('i').style.width = `${progress.percent || 0}%`;
-    note.hidden = !meeting.savedSession || (!message && !audio);
+    note.hidden = !meeting.savedSession || !message;
     note.classList.toggle('failed', final.state === 'failed' && !running);
   }
 
   function renderDownload(meeting) {
     const final = meeting.savedFinal || {};
     byId('saved-actions').hidden = !meeting.savedSession;
+    // Settings › Meetings › Download format is listed first.
+    const menu = byId('saved-download-menu');
+    const first = menu.querySelector(`[data-export="${(typeof appView !== 'undefined' && appView?.settings?.meetings?.downloadFormat) === 'text' ? 'text' : 'markdown'}"]`);
+    if (first && menu.firstElementChild !== first) menu.prepend(first);
     const audio = byId('saved-export-audio');
     audio.disabled = !final.recordingKept;
     byId('saved-audio-note').textContent = !final.recordingKept ? 'Not kept for this meeting'
@@ -239,12 +229,24 @@
       : final.state === 'done' ? 'Kept until you delete it' : 'Kept until the final transcript is made';
   }
 
+  /** Who spoke, from the transcript's sources: Phorminx hears "You" and "Others", not names. */
+  function people(meeting) {
+    const sources = new Set();
+    for (const segment of meeting.transcript || []) {
+      const parts = typeof transcriptParts === 'function' ? transcriptParts(segment.text, segment.source) : [{source: segment.source}];
+      for (const part of parts) sources.add(part.source);
+    }
+    const you = sources.has('microphone');
+    const others = sources.has('computer');
+    return you && others ? 'You and others' : you ? 'You' : others ? 'Others' : '';
+  }
+
   function render(meeting) {
     lastMeeting = meeting;
     if (!byId('saved-final')) return;
     const session = (meeting.sessions || []).find((item) => item.id === meeting.sessionId);
     byId('saved-when').textContent = meeting.savedSession && session && session.createdAtMs
-      ? `${day(session.createdAtMs)}, ${time(session.createdAtMs)}${session.seconds ? ` to ${time(session.createdAtMs + session.seconds * 1000)}` : ''}`
+      ? [`${day(session.createdAtMs)}, ${time(session.createdAtMs)}${session.seconds ? ` to ${time(session.createdAtMs + session.seconds * 1000)}` : ''}`, people(meeting)].filter(Boolean).join(' · ')
       : '';
     renderNote(meeting);
     renderDownload(meeting);
@@ -255,22 +257,36 @@
       const rows = (final.lines || []).map((line) => finalRow(line, meeting.transcript));
       byId('saved-final').replaceChildren(...(rows.length ? rows : [empty('Nothing was heard in the recording.')]));
     }
+    const summary = final.summary || '';
+    const nextSummaryKey = JSON.stringify([meeting.sessionId, summary]);
+    if (nextSummaryKey !== summaryKey) {
+      summaryKey = nextSummaryKey;
+      const box = byId('saved-summary');
+      if (typeof renderMarkdown === 'function') box.replaceChildren(renderMarkdown(summary));
+      else box.textContent = summary;
+    }
+    // Ask about it: the questions asked about this meeting and their answers.
     const nextAssistantKey = JSON.stringify([meeting.sessionId, meeting.messages]);
     if (nextAssistantKey !== assistantKey) {
       assistantKey = nextAssistantKey;
-      const rows = (meeting.messages || []).filter((message) => message.text).map((message) => {
+      const list = byId('saved-ask-list');
+      const rows = (meeting.messages || []).filter((message) => message.text || message.status === 'waiting').map((message) => {
+        const asked = message.role === 'You';
         const row = document.createElement('div');
-        row.className = 'line';
+        row.className = `saved-ask-entry ${asked ? 'question' : 'answer'}`;
         const heading = document.createElement('small');
-        heading.textContent = (message.role || '').toUpperCase();
+        heading.textContent = asked ? 'YOU ASKED' : (message.role || '').toUpperCase();
         const body = document.createElement('div');
         body.className = 'markdown';
-        if (typeof renderMarkdown === 'function' && message.role !== 'You') body.append(renderMarkdown(message.text));
+        if (!message.text) body.textContent = 'Thinking…';
+        else if (typeof renderMarkdown === 'function' && !asked) body.append(renderMarkdown(message.text));
         else body.textContent = message.text;
         row.append(heading, body);
         return row;
       });
-      byId('saved-assistant').replaceChildren(...rows);
+      list.replaceChildren(...rows);
+      list.hidden = !rows.length;
+      list.scrollTop = list.scrollHeight;
     }
     const tabs = availableTabs(meeting);
     byId('saved-tabs').hidden = !meeting.savedSession || tabs.length < 2;
@@ -294,25 +310,24 @@
     byId('saved-download').setAttribute('aria-expanded', 'false');
   }
 
+  function closeAsk() {
+    byId('saved-ask-panel').hidden = true;
+    byId('saved-ask').setAttribute('aria-expanded', 'false');
+  }
+
   async function download(format) {
     closeMenu();
     const meeting = lastMeeting;
     if (!meeting || !meeting.sessionId || !window.__TAURI__) return;
     const result = byId('saved-export-result');
-    byId('saved-export-text').textContent = format === 'audio' ? 'Saving the audio…' : 'Saving…';
-    byId('saved-export-show').hidden = true;
-    result.hidden = false;
-    result.classList.remove('failed');
+    result.hidden = true;
     try {
       exported = await window.__TAURI__.core.invoke('meeting_export', {
         sessionId: meeting.sessionId, format, offsetMinutes: -new Date().getTimezoneOffset(),
       });
-      const name = String(exported).split(/[\\/]/).pop();
-      byId('saved-export-text').textContent = `Saved to Downloads as ${name}`;
-      byId('saved-export-show').hidden = false;
     } catch (error) {
       byId('saved-export-text').textContent = String(error);
-      result.classList.add('failed');
+      result.hidden = false;
     }
   }
 
@@ -324,6 +339,7 @@
     byId('saved-download').addEventListener('click', (event) => {
       event.stopPropagation();
       const menu = byId('saved-download-menu');
+      closeAsk();
       menu.hidden = !menu.hidden;
       byId('saved-download').setAttribute('aria-expanded', String(!menu.hidden));
     });
@@ -331,22 +347,25 @@
       item.addEventListener('click', () => { void download(item.dataset.export); });
     }
     document.addEventListener('pointerdown', (event) => {
-      if (!event.target.closest('#saved-actions')) closeMenu();
+      if (!event.target.closest('#saved-actions')) { closeMenu(); closeAsk(); }
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
-    byId('saved-export-show').addEventListener('click', () => {
-      if (exported) window.__TAURI__?.core.invoke('meeting_show_file', {path: exported}).catch((error) => {
-        byId('saved-export-text').textContent = String(error);
-      });
-    });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeMenu(); closeAsk(); } });
     byId('saved-export-close').addEventListener('click', () => { byId('saved-export-result').hidden = true; });
-    byId('saved-final-action').addEventListener('click', () => {
-      if (lastMeeting?.sessionId) meetingAction('make-final', lastMeeting.sessionId);
+    byId('saved-ask').addEventListener('click', (event) => {
+      event.stopPropagation();
+      const panel = byId('saved-ask-panel');
+      closeMenu();
+      panel.hidden = !panel.hidden;
+      byId('saved-ask').setAttribute('aria-expanded', String(!panel.hidden));
+      if (!panel.hidden) byId('saved-ask-text').focus();
     });
-    byId('saved-delete-audio').addEventListener('click', () => {
-      if (!lastMeeting?.sessionId) return;
-      if (!window.confirm('Delete this meeting\'s audio? Its transcripts stay. The final transcript cannot be made again after this.')) return;
-      meetingAction('delete-recording', lastMeeting.sessionId);
+    byId('saved-ask-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = byId('saved-ask-text');
+      const text = input.value.trim();
+      if (!text || !lastMeeting?.sessionId) return;
+      input.value = '';
+      meetingAction('ask', text);
     });
   }
 

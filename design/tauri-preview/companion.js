@@ -380,8 +380,6 @@ function renderTranslation(meeting) {
     ? `Uses ${modelName}. Change it in Settings › Models.`
     : 'Choose a translation model in Settings › Models.';
   const button = byId('translation-toggle');
-  const short = meeting.translationActive ? languageShort(current) : '';
-  byId('translation-short').textContent = short;
   button.querySelector('.badge-dot').hidden = !meeting.translationActive;
   button.title = meeting.translationActive ? `Translation, into ${current}` : 'Translation, off';
   button.setAttribute('aria-label', button.title);

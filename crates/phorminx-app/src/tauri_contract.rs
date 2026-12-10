@@ -237,6 +237,9 @@ pub struct MeetingSettingsView {
     pub fix_unclear_words: bool,
     pub cleanup_model: String,
     pub keep_recording: &'static str,
+    pub assistant: String,
+    pub commentary_interval_secs: u32,
+    pub download_format: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -387,6 +390,9 @@ impl From<&UiSnapshot> for AppView {
                         crate::settings::RecordingRetention::ThirtyDays => "thirty-days",
                         crate::settings::RecordingRetention::UntilDeleted => "until-deleted",
                     },
+                    assistant: settings.meetings.assistant.clone(),
+                    commentary_interval_secs: settings.meetings.commentary_interval_secs,
+                    download_format: settings.meetings.download_format.clone(),
                 },
             },
             systems: vec![
@@ -504,6 +510,8 @@ pub struct SavedFinalView {
     pub lines: Vec<FinalLineView>,
     pub recording_kept: bool,
     pub recording_until_ms: Option<i64>,
+    pub summary: String,
+    pub summary_by: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -762,6 +770,8 @@ impl From<&WorkspaceSnapshot> for MeetingView {
                     .collect(),
                 recording_kept: value.recording_kept,
                 recording_until_ms: value.recording_until_ms,
+                summary: value.summary.clone(),
+                summary_by: value.summary_by.clone(),
             },
         }
     }

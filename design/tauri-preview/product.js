@@ -380,6 +380,70 @@ function renderSpeechChoices(view) {
   updateSpeechHint();
 }
 
+// "Detect automatically" only works with a Whisper model that knows many
+// languages; Instant (Vosk) and the English-only models need a language.
+function autoLanguageAllowed() {
+  const multilingual = (id) => Boolean(id) && id !== 'instant' && id !== 'custom' && !/-en-/.test(id);
+  const live = node('meeting-live-speech').value;
+  return multilingual(node('dictation-speech').value)
+    && (!live || multilingual(live))
+    && multilingual(node('meeting-final-model').value);
+}
+
+function renderLanguageChoice(current) {
+  const value = current || node('recognition-language').value || 'en';
+  const options = [];
+  if (autoLanguageAllowed() || value === 'auto') options.push(['auto', 'Detect automatically']);
+  options.push(['en', 'English'], ['pt-br', 'Portuguese (Brazil)']);
+  if (!options.some(([code]) => code === value)) options.push([value, value]);
+  fillSelect(node('recognition-language'), options, value);
+}
+
+// Settings › Models › Language models: plain lists of what is installed.
+const AI_LINK_ASSISTANTS = [['link:claude', 'Claude · through your AI link'], ['link:codex', 'ChatGPT · through your AI link'], ['link:connected', 'Your AI · through your AI link']];
+
+function installedModels(kind) {
+  const entries = window.PhorminxModels?.entries() || [];
+  if (entries.length) return entries.filter((entry) => entry.family === 'ollama' && entry.installed && entry.tags.includes(kind)).map((entry) => entry.name);
+  return kind === 'language' ? (appView?.ollamaModels || []).map((model) => model.name) : [];
+}
+
+function fillModelSelect(select, kind, current, {first = [], last = [], label = (name) => name} = {}) {
+  const same = window.PhorminxModels?.sameModel || ((left, right) => left === right);
+  const options = [...first, ...installedModels(kind).map((name) => [name, label(name)])];
+  const match = options.find(([value]) => value === current || (value && current && same(value, current)));
+  if (current && !match) options.push([current, `${current} · not installed`]);
+  options.push(...last);
+  fillSelect(select, options, match ? match[0] : current);
+}
+
+function meetingAssistantValue(view) {
+  const assistant = view?.settings.meetings.assistant || '';
+  if (assistant) return `link:${assistant}`;
+  const kind = node('provider-kind').value || 'ollama';
+  return kind === 'ollama' ? node('provider-model').value : `external:${kind}`;
+}
+
+function renderMeetingAssistant(view, current = meetingAssistantValue(view)) {
+  const kind = node('provider-kind').value || 'ollama';
+  const first = [...AI_LINK_ASSISTANTS];
+  // An OpenAI or Anthropic key saved before stays in use until another choice is saved.
+  if (kind !== 'ollama') first.push([`external:${kind}`, `${node('provider-model').value || 'Model'} · ${kind === 'openai' ? 'OpenAI' : 'Anthropic'} key saved earlier`]);
+  if (!current) first.push(['', 'Choose a model']);
+  fillModelSelect(node('meeting-assistant'), 'language', current, {first, label: (name) => `${name} · on this PC`});
+}
+
+function renderLanguageModels(view) {
+  const formatting = view.settings.formattingModel || '';
+  fillModelSelect(node('formatting-model'), 'language', formatting, {first: formatting ? [] : [['', 'No model']]});
+  fillModelSelect(node('meeting-cleanup-model'), 'language', view.settings.meetings.cleanupModel || '', {first: [['', 'Same as dictation formatting']]});
+  renderMeetingAssistant(view);
+  fillModelSelect(node('embedding-model'), 'embedding', view.settings.embeddingModel || '', {
+    label: (name) => (/^nomic-embed-text(:latest)?$/.test(name) ? `${name} · recommended` : name),
+    last: [['', 'Off']],
+  });
+}
+
 function updateSpeechHint() {
   const installed = installedSpeech();
   const final = node('meeting-final-model').value;
@@ -525,6 +589,7 @@ async function refreshProvider() {
     node('provider-key').value = '';
     node('provider-key').placeholder = provider.hasCredential ? 'Saved key retained when blank' : 'Optional for local Ollama';
     node('provider-clear-key').checked = false;
+    if (appView && !modelsDirty) renderMeetingAssistant(appView);
   } catch (error) { node('models-result').textContent = String(error); }
 }
 
@@ -675,7 +740,7 @@ function renderApp(view, runtimeStatus, notice) {
     node('minimum-rms').value = view.settings.minimumRms;
     node('minimum-rms-slider').value = String(rmsToSlider(view.settings.minimumRms));
     node('formatting-strength').value = view.settings.formattingStrength;
-    node('formatting-passes').value = String(view.settings.formattingPasses || 2);
+    node('formatting-passes').value = String(Math.min(view.settings.formattingPasses || 2, 3));
   }
   renderModelSummaries(view);
   if (!meetingsDirty) {
@@ -683,31 +748,20 @@ function renderApp(view, runtimeStatus, notice) {
     node('meeting-final-transcript').checked = meetings.finalTranscript;
     node('meeting-fix-words').checked = meetings.fixUnclearWords;
     node('meeting-keep-recording').value = meetings.keepRecording;
+    node('meeting-download-format').value = meetings.downloadFormat === 'text' ? 'text' : 'markdown';
+    const interval = String(meetings.commentaryIntervalSecs || 30);
+    const intervals = node('meeting-commentary-interval');
+    if (![...intervals.options].some((option) => option.value === interval)) intervals.append(new Option(`${interval} seconds`, interval));
+    intervals.value = interval;
     updateMeetingAfterState();
   }
   if (!modelsDirty) {
     node('recognition-mode').value = view.settings.recognitionMode;
     node('accurate-backend').value = view.settings.accurateBackend;
-    node('recognition-language').value = view.settings.language;
     node('model-residency').value = view.settings.modelResidency;
-    node('embedding-model').value = view.settings.embeddingModel || '';
-    node('meeting-cleanup-model').value = view.settings.meetings.cleanupModel || '';
     renderSpeechChoices(view);
-    const select = node('formatting-model');
-    const options = [makeElement('option', '', 'No model')];
-    options[0].value = '';
-    for (const model of view.ollamaModels) {
-      const option = makeElement('option', '', model.name);
-      option.value = model.name;
-      options.push(option);
-    }
-    if (view.settings.formattingModel && !view.ollamaModels.some((model) => model.name === view.settings.formattingModel)) {
-      const option = makeElement('option', '', `${view.settings.formattingModel} · unavailable`);
-      option.value = view.settings.formattingModel;
-      options.push(option);
-    }
-    select.replaceChildren(...options);
-    select.value = view.settings.formattingModel || '';
+    renderLanguageChoice(view.settings.language);
+    renderLanguageModels(view);
   }
   updateFormattingHint();
   if (!privacyDirty) {
@@ -1004,6 +1058,7 @@ function saveDictationSettings(whisper = null) {
 }
 
 function saveMeetingPrefs() {
+  const assistant = node('meeting-assistant').value;
   return hostInvoke('host_save_meeting_settings', {
     liveSpeech: node('meeting-live-speech').value,
     finalTranscript: node('meeting-final-transcript').checked,
@@ -1011,7 +1066,23 @@ function saveMeetingPrefs() {
     fixUnclearWords: node('meeting-fix-words').checked,
     cleanupModel: node('meeting-cleanup-model').value.trim(),
     keepRecording: node('meeting-keep-recording').value,
+    assistant: assistant.startsWith('link:') ? assistant.slice(5) : '',
+    commentaryIntervalSecs: Number(node('meeting-commentary-interval').value) || 30,
+    downloadFormat: node('meeting-download-format').value,
   });
+}
+
+// A local model chosen as the Meeting assistant becomes the local assistant.
+node('meeting-assistant').addEventListener('change', () => {
+  const value = node('meeting-assistant').value;
+  if (!value || value.startsWith('link:') || value.startsWith('external:')) return;
+  if (node('provider-kind').value !== 'ollama') node('provider-endpoint').value = '';
+  node('provider-kind').value = 'ollama';
+  node('provider-model').value = value;
+  providerDirty = true;
+});
+for (const id of ['dictation-speech', 'meeting-live-speech', 'meeting-final-model']) {
+  node(id).addEventListener('change', () => renderLanguageChoice(node('recognition-language').value));
 }
 
 node('dictation-form').addEventListener('submit', async (event) => {
@@ -1162,13 +1233,13 @@ function renderRegistry(entries) {
     else used.append(makeElement('span', 'model-muted', entry.installed ? 'Not used' : 'Not installed'));
     row.append(head, makeElement('span', 'model-size', size), used);
     // This page installs and removes; it never changes what a feature uses.
-    const install = !entry.installed && (entry.family === 'ollama' || entry.family === 'vosk' || (entry.family === 'whisper' && DICTATION_WHISPER.includes(entry.id)));
+    const install = !entry.installed && (entry.family === 'ollama' || entry.family === 'vosk' || entry.family === 'ocr' || (entry.family === 'whisper' && DICTATION_WHISPER.includes(entry.id)));
     if (install) {
       const button = makeElement('button', '', 'Install');
       button.type = 'button';
       button.addEventListener('click', () => void installRegistryModel(entry));
       row.append(button);
-    } else if (entry.installed && !entry.usedBy.length && (entry.family === 'ollama' || entry.family === 'whisper')) {
+    } else if (entry.installed && (entry.family === 'ocr' || (!entry.usedBy.length && (entry.family === 'ollama' || entry.family === 'whisper')))) {
       const button = makeElement('button', 'quiet', 'Remove');
       button.type = 'button';
       button.addEventListener('click', () => void removeRegistryModel(entry));
@@ -1178,7 +1249,7 @@ function renderRegistry(entries) {
     }
     return row;
   });
-  if (!rows.length) rows.push(makeElement('p', 'setting-hint', 'No model matches. Install one from Ollama by its exact name below.'));
+  if (!rows.length) rows.push(makeElement('p', 'setting-hint', 'No model matches.'));
   list.replaceChildren(...rows);
 }
 
@@ -1204,6 +1275,7 @@ async function installRegistryModel(entry) {
   const status = node('model-install-status');
   try {
     if (entry.family === 'ollama') { await installModel(entry.name, entry.tags[0]); return; }
+    if (entry.family === 'ocr') { await installScreenshotText(); return; }
     if (entry.family === 'vosk') {
       status.textContent = 'Choose the official Vosk files to install…';
       await hostInvoke('plugin:phorminx-host|host_install_vosk', {select: false});
@@ -1232,7 +1304,41 @@ function watchSpeechInstall() {
   }, 1000);
 }
 
+// Screenshot text recognition (PaddleOCR) downloads through Investigations.
+async function installScreenshotText() {
+  const status = node('model-install-status');
+  status.textContent = 'Downloading and verifying the screenshot text models…';
+  await hostInvoke('investigation_models', {kind: 'install'});
+  clearInterval(speechInstallTimer);
+  let rounds = 0;
+  speechInstallTimer = setInterval(async () => {
+    rounds += 1;
+    try {
+      const overview = await hostInvoke('investigation_overview');
+      const ocr = overview?.ocr;
+      if (ocr?.state === 'downloading') status.textContent = `Downloading the screenshot text models… ${Math.round(100 * ocr.downloadedBytes / Math.max(1, ocr.totalBytes))}%`;
+      if (!ocr || ocr.state !== 'downloading' || rounds > 1800) {
+        clearInterval(speechInstallTimer);
+        status.textContent = ocr?.message || '';
+        await window.PhorminxModels?.refresh();
+      }
+    } catch (error) {
+      clearInterval(speechInstallTimer);
+      status.textContent = String(error);
+    }
+  }, 1000);
+}
+
 async function removeRegistryModel(entry) {
+  if (entry.family === 'ocr') {
+    if (!window.confirm('Remove the screenshot text models? Text already extracted is kept.')) return;
+    try {
+      await hostInvoke('investigation_models', {kind: 'remove'});
+      node('model-install-status').textContent = '';
+      await window.PhorminxModels?.refresh();
+    } catch (error) { node('model-install-status').textContent = String(error); }
+    return;
+  }
   const name = entry.family === 'whisper' ? SPEECH_LABELS[entry.id] || entry.name : entry.name;
   if (!window.confirm(`Remove ${name} from this computer? You can install it again later.`)) return;
   const status = node('model-install-status');
@@ -1260,27 +1366,18 @@ async function installModel(name, expected) {
 }
 
 if (window.PhorminxModels) {
-  const external = () => node('provider-kind').value !== 'ollama';
-  PhorminxModels.attach('formatting-model', {kind: 'language', empty: 'No model'});
-  PhorminxModels.attach('embedding-model', {kind: 'embedding', empty: 'Off'});
-  const answer = PhorminxModels.attach('provider-model', {kind: 'language', empty: 'Choose a model', free: external});
-  PhorminxModels.attach('provider-fallback', {kind: 'language', empty: 'No fallback'});
-  PhorminxModels.attach('translation-model', {kind: 'language', empty: 'Choose an installed model'});
   PhorminxModels.attach('action-model', {kind: 'language', empty: 'Choose a model'});
-  node('provider-kind').addEventListener('change', () => answer?.render());
   document.addEventListener('phorminx:models', (event) => {
     renderRegistry(event.detail);
     benchmarksView?.redraw();
-    if (appView && !modelsDirty) renderSpeechChoices(appView);
+    if (appView && !modelsDirty) {
+      renderSpeechChoices(appView);
+      renderLanguageChoice(appView.settings.language);
+      renderLanguageModels(appView);
+    }
   });
-  PhorminxModels.attach('meeting-cleanup-model', {kind: 'language', empty: 'Same as dictation formatting'});
   for (const button of document.querySelectorAll('[data-models-settings]')) button.addEventListener('click', () => { showRoute('settings'); showSettingsTab('models'); });
   node('model-search').addEventListener('input', () => renderRegistry(PhorminxModels.entries()));
-  node('model-install-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const name = node('model-install-name').value.trim();
-    if (name) void installModel(name, null);
-  });
   renderModelFilters();
   void PhorminxModels.refresh();
 }

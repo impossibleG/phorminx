@@ -529,6 +529,9 @@ fn host_save_meeting_settings(
     fix_unclear_words: bool,
     cleanup_model: String,
     keep_recording: String,
+    assistant: Option<String>,
+    commentary_interval_secs: Option<u32>,
+    download_format: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
     let pinned = crate::model::pinned_models().map_err(|error| error.to_string())?;
@@ -545,6 +548,21 @@ fn host_save_meeting_settings(
         "until-deleted" => crate::settings::RecordingRetention::UntilDeleted,
         _ => return Err("Choose how long to keep meeting recordings.".into()),
     };
+    if let Some(assistant) = &assistant
+        && !matches!(assistant.as_str(), "" | "claude" | "codex" | "connected")
+    {
+        return Err("Choose who answers in meetings.".into());
+    }
+    if let Some(seconds) = commentary_interval_secs
+        && !(10..=120).contains(&seconds)
+    {
+        return Err("Choose how often commentary runs, from 10 to 120 seconds.".into());
+    }
+    if let Some(format) = &download_format
+        && !matches!(format.as_str(), "markdown" | "text")
+    {
+        return Err("Choose Markdown or Plain text as the download format.".into());
+    }
     let mut candidate = state
         .bridge
         .lock()
@@ -558,6 +576,15 @@ fn host_save_meeting_settings(
     meetings.fix_unclear_words = fix_unclear_words;
     meetings.cleanup_model = cleanup_model.trim().to_owned();
     meetings.keep_recording = keep_recording;
+    if let Some(assistant) = assistant {
+        meetings.assistant = assistant;
+    }
+    if let Some(seconds) = commentary_interval_secs {
+        meetings.commentary_interval_secs = seconds;
+    }
+    if let Some(format) = download_format {
+        meetings.download_format = format;
+    }
     state.execute(UiCommand::SaveSettings(candidate))
 }
 

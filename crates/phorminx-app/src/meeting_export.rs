@@ -52,6 +52,8 @@ struct Meeting {
     /// The transcript is the final one made after the meeting.
     final_made: bool,
     messages: Vec<(String, String)>,
+    /// The summary the Meeting assistant wrote, if any.
+    summary: String,
 }
 
 /// Writes the session to the Downloads folder and returns the file's path.
@@ -95,7 +97,7 @@ pub fn export_session(
             .flatten()
             .filter(|recording| !recording.folder.is_empty())
             .and_then(|recording| meeting_recording::folder_path(settings_dir, &recording.folder))
-            .ok_or("This meeting's audio is not kept. Choose how long to keep recordings in Settings â€º Meetings.")?;
+            .ok_or("This meeting's audio is not kept. Choose how long to keep recordings in Settings › Meetings.")?;
         if let Err(message) = meeting_recording::export_wav(&folder, &target) {
             let _ = std::fs::remove_file(&target);
             return Err(message);
@@ -163,6 +165,9 @@ fn read_meeting(
         meeting.items = plan.items.into_iter().map(|i| (i.text, i.done)).collect();
     }
     let finals = db.meeting_final();
+    if let Ok(Some((summary, _))) = finals.summary(session_id) {
+        meeting.summary = summary;
+    }
     let final_done = finals
         .recording(session_id)
         .ok()
@@ -259,7 +264,7 @@ fn speaker_of_source(source: &str) -> &'static str {
     }
 }
 
-/// Live segments keep their source times: `[01:02.345 Â· Computer audio] hello`.
+/// Live segments keep their source times: `[01:02.345 · Computer audio] hello`.
 fn live_lines(text: &str, start_sample: u64) -> Vec<Line> {
     let mut lines = Vec::new();
     for raw in text.lines() {
@@ -271,7 +276,7 @@ fn live_lines(text: &str, start_sample: u64) -> Vec<Line> {
             .strip_prefix('[')
             .and_then(|rest| rest.split_once("] "))
             .and_then(|(stamp, body)| {
-                let (time, label) = stamp.split_once(" Â· ")?;
+                let (time, label) = stamp.split_once(" · ")?;
                 let seconds = parse_stamp(time)?;
                 let label = label.to_lowercase();
                 let speaker = if label.starts_with("you") || label.contains("microphone") {
@@ -327,7 +332,10 @@ fn duration_text(seconds: u64) -> String {
 fn markdown(meeting: &Meeting, date: &str) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# {}\n", meeting.title.replace('\n', " "));
-    let _ = writeln!(out, "{date} Â· {}\n", duration_text(meeting.seconds));
+    let _ = writeln!(out, "{date} · {}\n", duration_text(meeting.seconds));
+    if !meeting.summary.trim().is_empty() {
+        let _ = writeln!(out, "## Summary\n\n{}\n", meeting.summary.trim());
+    }
     if !meeting.items.is_empty() {
         let _ = writeln!(out, "## Important items\n");
         for (text, done) in &meeting.items {
@@ -349,7 +357,7 @@ fn markdown(meeting: &Meeting, date: &str) -> String {
         let who = if line.speaker.is_empty() {
             String::new()
         } else {
-            format!(" Â· {}", line.speaker)
+            format!(" · {}", line.speaker)
         };
         let _ = writeln!(out, "**{}{}** {}\n", clock(line.seconds), who, line.text);
     }
@@ -365,7 +373,10 @@ fn markdown(meeting: &Meeting, date: &str) -> String {
 fn plain(meeting: &Meeting, date: &str) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", meeting.title.replace('\n', " "));
-    let _ = writeln!(out, "{date} Â· {}\n", duration_text(meeting.seconds));
+    let _ = writeln!(out, "{date} · {}\n", duration_text(meeting.seconds));
+    if !meeting.summary.trim().is_empty() {
+        let _ = writeln!(out, "SUMMARY\n{}\n", meeting.summary.trim());
+    }
     if !meeting.items.is_empty() {
         let _ = writeln!(out, "IMPORTANT ITEMS");
         for (text, done) in &meeting.items {
@@ -492,7 +503,7 @@ mod tests {
     #[test]
     fn live_lines_keep_speakers_and_times() {
         let lines = live_lines(
-            "[01:02.345 Â· Computer audio] hello there\n[01:05.000 Â· You / microphone] hi",
+            "[01:02.345 · Computer audio] hello there\n[01:05.000 · You / microphone] hi",
             0,
         );
         assert_eq!(lines.len(), 2);
@@ -515,11 +526,14 @@ mod tests {
             }],
             final_made: true,
             messages: vec![("You".into(), "Who signs?".into())],
+            summary: "Launch moves to Thursday.".into(),
         };
         let md = markdown(&meeting, "Tuesday 8 December 2026, 14:03");
         assert!(md.starts_with("# Weekly sync\n"));
         assert!(md.contains("- [x] Launch date"));
-        assert!(md.contains("**00:01:02 Â· You** Thursday works."));
+        assert!(md.find("## Summary").unwrap() < md.find("## Important items").unwrap());
+        assert!(md.contains("Launch moves to Thursday."));
+        assert!(md.contains("**00:01:02 · You** Thursday works."));
         assert!(md.contains("**You:** Who signs?"));
         let text = plain(&meeting, "today");
         assert!(text.contains("[00:01:02] You: Thursday works.\r\n"));
