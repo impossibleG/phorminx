@@ -224,10 +224,7 @@
   function renderDownload(meeting) {
     const final = meeting.savedFinal || {};
     byId('saved-actions').hidden = !meeting.savedSession;
-    // Settings › Meetings › Download format is listed first.
-    const menu = byId('saved-download-menu');
-    const first = menu.querySelector(`[data-export="${(typeof appView !== 'undefined' && appView?.settings?.meetings?.downloadFormat) === 'text' ? 'text' : 'markdown'}"]`);
-    if (first && menu.firstElementChild !== first) menu.prepend(first);
+    orderMenu();
     const audio = byId('saved-export-audio');
     audio.disabled = !final.recordingKept;
     byId('saved-audio-note').textContent = !final.recordingKept ? 'Not kept for this meeting'
@@ -311,6 +308,14 @@
     else window.__TAURI__?.core.invoke('meeting_action', {kind, value: String(id)}).catch(() => {});
   }
 
+  // Settings › Meetings › Download format is listed first.
+  function orderMenu() {
+    const menu = byId('saved-download-menu');
+    const format = (typeof appView !== 'undefined' && appView?.settings?.meetings?.downloadFormat) === 'text' ? 'text' : 'markdown';
+    const first = menu.querySelector(`[data-export="${format}"]`);
+    if (first && menu.firstElementChild !== first) menu.prepend(first);
+  }
+
   function closeMenu() {
     byId('saved-download-menu').hidden = true;
     byId('saved-download').setAttribute('aria-expanded', 'false');
@@ -346,6 +351,7 @@
       event.stopPropagation();
       const menu = byId('saved-download-menu');
       closeAsk();
+      orderMenu();
       menu.hidden = !menu.hidden;
       byId('saved-download').setAttribute('aria-expanded', String(!menu.hidden));
     });
