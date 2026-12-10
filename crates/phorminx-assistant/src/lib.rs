@@ -15,7 +15,7 @@ pub use action::{
 pub use action_payload::{
     PreparedAction, prepare_action, prepare_generated_action, prepare_template_action,
 };
-pub use config::{AssistantConfig, CONNECTED_AI_MODEL, ConfigStore};
+pub use config::{AssistantConfig, CONNECTED_AI_MODEL, ConfigStore, DEFAULT_PRESET};
 pub use provider::{ChatMessage, ChatRole, ProviderConfig, ProviderKind, stream_chat};
 pub use secret::{ExposedSecret, ProtectedBytes, ProtectedSecret};
 

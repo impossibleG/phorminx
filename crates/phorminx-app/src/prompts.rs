@@ -145,12 +145,31 @@ pub fn resolve_with(persistence: &Persistence, text: &str) -> Resolved {
         };
     }
     let library = persistence.prompts().list().unwrap_or_default();
-    resolve(text, |reference| {
-        library
-            .iter()
-            .find(|prompt| reference.matches(prompt))
-            .map(|prompt| prompt.body.clone())
-    })
+    resolve_in(&library, text, MAX_NESTING)
+}
+
+/// How deep prompts that include other prompts are followed; deeper
+/// references, and cycles, resolve to nothing.
+const MAX_NESTING: usize = 4;
+
+/// Resolves against `library`, following references inside prompt texts.
+fn resolve_in(library: &[Prompt], text: &str, depth: usize) -> Resolved {
+    let mut nested_missing = Vec::new();
+    let mut resolved = resolve(text, |reference| {
+        let prompt = library.iter().find(|prompt| reference.matches(prompt))?;
+        if depth == 0 {
+            return None;
+        }
+        let inner = resolve_in(library, &prompt.body, depth - 1);
+        nested_missing.extend(inner.missing);
+        Some(inner.text)
+    });
+    for name in nested_missing {
+        if !resolved.missing.iter().any(|known| same_name(known, &name)) {
+            resolved.missing.push(name);
+        }
+    }
+    resolved
 }
 
 /// Where a prompt is referenced in meeting and Action instructions.
@@ -189,6 +208,8 @@ mod tests {
             version: 1,
             created_at_ms: 0,
             updated_at_ms: 0,
+            builtin_key: None,
+            builtin_original: None,
         }
     }
 
@@ -284,5 +305,34 @@ mod tests {
         assert_eq!(resolved.text, "Keep names.");
         assert_eq!(resolved.missing, ["Lists"]);
         assert_eq!(resolve_with(&persistence, "plain").text, "plain");
+    }
+
+    #[test]
+    fn references_inside_prompts_resolve_and_cycles_stop() {
+        let directory = tempfile::tempdir().unwrap();
+        let persistence = Persistence::open(directory.path().join("p.db")).unwrap();
+        let create = |name: &str, body: &str| {
+            persistence
+                .prompts()
+                .create(
+                    &PromptDraft {
+                        name: name.into(),
+                        tags: Vec::new(),
+                        body: body.into(),
+                    },
+                    1,
+                )
+                .unwrap()
+        };
+        create("Lists", "Use bullets.");
+        let outer = create("Notes", "Keep names. @[Lists] @[Gone]");
+        let resolved = resolve_with(&persistence, &format!("@{{prompt:{outer}}}"));
+        assert_eq!(resolved.text, "Keep names. Use bullets.");
+        assert_eq!(resolved.missing, ["Gone"]);
+        create("Loop", "Again @[Loop]");
+        assert_eq!(
+            resolve_with(&persistence, "@[Loop]").text,
+            "Again Again Again Again"
+        );
     }
 }

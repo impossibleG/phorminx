@@ -1031,9 +1031,13 @@ impl Host {
                     self.translation = None;
                     self.view.translation_notice = "Translation is off.".into();
                 } else if self.audio.is_some() && !self.note_capture && self.translation.is_none() {
-                    match translation::Worker::start(
+                    match translation::Worker::start_with(
                         self.config.translation_language.clone(),
                         self.config.translation_model.clone(),
+                        crate::builtin_prompts::text(
+                            &self.db,
+                            crate::builtin_prompts::LIVE_TRANSLATION,
+                        ),
                     ) {
                         Ok(worker) => {
                             self.translation = Some(worker);
@@ -1479,9 +1483,10 @@ impl Host {
         self.capture_lease = Some(lease);
         if !note && !self.config.translation_language.is_empty() && !self.config.translation_paused
         {
-            match translation::Worker::start(
+            match translation::Worker::start_with(
                 self.config.translation_language.clone(),
                 self.config.translation_model.clone(),
+                crate::builtin_prompts::text(&self.db, crate::builtin_prompts::LIVE_TRANSLATION),
             ) {
                 Ok(worker) => self.translation = Some(worker),
                 Err(message) => self.view.translation_notice = message,
@@ -1933,7 +1938,18 @@ impl Host {
                 "Earlier in the meeting, for continuity:\n{earlier}\n\nNew since the last comment:\n{context}"
             )
         };
-        let prompt = crate::meeting_prep::commentary_prompt(&self.config.commentary_style);
+        let style = &self.config.commentary_style;
+        let prompt = if crate::meeting_prep::COMMENTARY_STYLES
+            .iter()
+            .any(|(key, _)| key == style)
+        {
+            crate::meeting_prep::commentary_prompt_with(&crate::builtin_prompts::text(
+                &self.db,
+                &crate::builtin_prompts::commentary_key(style),
+            ))
+        } else {
+            crate::meeting_prep::commentary_prompt(style)
+        };
         if context.len() + prompt.len() > CONTEXT_BYTES {
             return Err("Automatic commentary paused because this transcript portion exceeds the local context budget. It remains available for a manual question.".into());
         }
@@ -2049,7 +2065,7 @@ impl Host {
         {
             return Err("Add an API key for the selected provider. Nothing has been sent.".into());
         }
-        if text.len() + self.config.preset.len() > CONTEXT_BYTES {
+        if text.len() + self.resolved_preset().len() > CONTEXT_BYTES {
             return Err("This portion exceeds the chat context budget and remains unsent. Ask a shorter question or send a saved transcript page; recording continues.".into());
         }
         Ok(())
@@ -3069,14 +3085,24 @@ impl Host {
     }
     /// Meeting instructions with prompt references replaced by the latest
     /// prompt text.
+    /// A preset whose prompt is missing or empty uses the built-in meeting
+    /// instructions. The rules about untrusted transcripts are always added.
     fn resolved_preset(&self) -> String {
-        crate::prompts::resolve_with(&self.db, &self.config.preset).text
+        let resolved = crate::prompts::resolve_with(&self.db, &self.config.preset).text;
+        let instructions = if resolved.trim().is_empty() {
+            crate::builtin_prompts::text(&self.db, crate::builtin_prompts::MEETING_INSTRUCTIONS)
+        } else {
+            resolved
+        };
+        crate::builtin_prompts::with_meeting_rules(&instructions)
     }
     /// Meeting instructions plus the plan's items and briefing.
     fn system_prompt(&self) -> String {
         let mut prompt = self.resolved_preset();
         if let Some(plan) = &self.plan {
-            prompt.push_str(&crate::meeting_prep::system_block(plan));
+            let mut plan = plan.clone();
+            plan.instructions = crate::prompts::resolve_with(&self.db, &plan.instructions).text;
+            prompt.push_str(&crate::meeting_prep::system_block(&plan));
         }
         prompt
     }

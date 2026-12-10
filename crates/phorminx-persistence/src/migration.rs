@@ -154,6 +154,17 @@ pub(crate) fn apply(connection: &Connection) -> Result<()> {
     for schema in IDEMPOTENT_SCHEMAS {
         transaction.execute_batch(schema)?;
     }
+    for (name, statement) in crate::prompt::ADDITIVE_COLUMNS {
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('prompts') WHERE name = ?1)",
+            [name],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            transaction.execute_batch(statement)?;
+        }
+    }
+    transaction.execute_batch(crate::prompt::BUILTIN_INDEX)?;
     if current == TRANSITIONAL_ADDITIVE_VERSION {
         // Pre-release builds briefly labeled the same nullable extension as
         // schema 2. Normalize only that known shape so the previous binary can
@@ -206,6 +217,11 @@ fn schema_fingerprint() -> String {
     for schema in IDEMPOTENT_SCHEMAS {
         feed(schema);
     }
+    for (name, statement) in crate::prompt::ADDITIVE_COLUMNS {
+        feed(name);
+        feed(statement);
+    }
+    feed(crate::prompt::BUILTIN_INDEX);
     format!("{hash:016x}")
 }
 

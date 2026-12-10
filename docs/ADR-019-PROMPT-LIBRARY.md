@@ -57,7 +57,44 @@ that is in use also lists those places first. Names cannot contain `[` or
 - Older builds see `@[Prompt name]` as literal text. They still work, just
   without the prompt's content.
 - Prompt names are unique (case-insensitive), bounded to 80 characters, with
-  up to 12 tags; prompt text is bounded to 4,096 characters, the same limit as
-  custom instructions.
+  up to 12 tags; prompt text is bounded to 32,000 characters (raised from
+  4,096 so a meeting plan's instructions fit; dictation still refuses custom
+  instructions over 4 KiB when it formats).
 - Investigations (#8) adds an assistant question box; it should adopt the
   instruction field once it gains editable assistant instructions.
+
+## Update (0.2.9): Prompts is the one source of prompts
+
+mau asked that places with saved instructions stop being text boxes: they
+show the chosen prompt, and choosing or editing happens in Prompts.
+
+- Built-in prompts. The texts Phorminx ships with are seeded into the
+  library on every start (`builtin_prompts::seed`), each with a stable
+  `builtin_key` column and the tag `built-in`: the four formatting
+  instructions, the default meeting instructions, the meeting briefing and
+  item suggestions, the five commentary styles, live translation, and the
+  investigation answer and connection suggestions. Code reads a built-in's
+  latest version by key and falls back to the shipped text. Only the part a
+  user may change is in the prompt; reply formats that code parses and the
+  rules to treat transcripts, cards and material as untrusted stay in code
+  and are added around the text. `builtin_original` keeps the text last
+  shipped: an update refreshes a built-in the user never edited, keeps an
+  edited one, and "Reset to original" saves the shipped text as a new
+  version. Built-ins keep their name and cannot be deleted.
+- Prompt fields. Dictation › Custom formatting, Meetings › default
+  instructions, Profiles, meeting plans and AI-written Action payloads use a
+  picker (`prompt-picker.js`): a read-only, scrollable box with the prompt's
+  name and text, and a floating panel to search, filter by tag, use, create
+  or edit prompts. The field stores `@{prompt:ID}`, the id form older builds
+  already resolve, so a rename never breaks it. An empty field means its
+  default built-in (Balanced formatting for dictation and profiles, Meeting
+  instructions for meetings). A deleted prompt shows "Prompt missing, choose
+  one"; a meeting whose prompt is missing falls back to the built-in.
+- Migration. On start, free text still stored in those fields becomes a
+  prompt ("My custom formatting", "My meeting instructions", "<app>.exe
+  instructions", "<meeting> instructions", "<Action> instructions") and the
+  field points at it; the meeting text earlier versions shipped becomes the
+  built-in. `@[Name]` references inside prompt bodies resolve, nested up to
+  a few levels.
+- The review panel's and the feedback window's one-off instruction boxes
+  stay free text with `@` suggestions.

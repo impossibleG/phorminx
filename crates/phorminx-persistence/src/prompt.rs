@@ -3,6 +3,12 @@
 //! Instruction fields elsewhere refer to a prompt by id. They always use the
 //! latest version, and a deleted prompt leaves its id unresolved so callers
 //! can show it as missing instead of silently dropping text.
+//!
+//! Built-in prompts (the texts Phorminx ships with) live here too, marked by
+//! a `builtin_key`. `builtin_original` keeps the text Phorminx last shipped,
+//! so an update can refresh a prompt the user never edited, and "Reset to
+//! original" can bring it back. Built-ins keep their name and cannot be
+//! deleted.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -26,8 +32,23 @@ CREATE TABLE IF NOT EXISTS prompt_versions (
 );
 ";
 
+/// Columns added after the first release of the library: `(name, statement)`.
+pub(crate) const ADDITIVE_COLUMNS: [(&str, &str); 2] = [
+    (
+        "builtin_key",
+        "ALTER TABLE prompts ADD COLUMN builtin_key TEXT",
+    ),
+    (
+        "builtin_original",
+        "ALTER TABLE prompts ADD COLUMN builtin_original TEXT",
+    ),
+];
+pub(crate) const BUILTIN_INDEX: &str = "CREATE UNIQUE INDEX IF NOT EXISTS prompts_builtin_key \
+     ON prompts(builtin_key) WHERE builtin_key IS NOT NULL;";
+
 pub const MAX_PROMPT_NAME_CHARS: usize = 80;
-pub const MAX_PROMPT_BODY_CHARS: usize = 4_096;
+/// Large enough for a meeting plan's instructions, which became prompts.
+pub const MAX_PROMPT_BODY_CHARS: usize = 32_000;
 pub const MAX_PROMPT_TAGS: usize = 12;
 pub const MAX_PROMPT_TAG_CHARS: usize = 32;
 
@@ -49,6 +70,19 @@ pub struct Prompt {
     pub version: i64,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    /// Set for a prompt Phorminx ships with.
+    pub builtin_key: Option<String>,
+    /// The text Phorminx last shipped for a built-in prompt.
+    pub builtin_original: Option<String>,
+}
+
+impl Prompt {
+    /// A built-in prompt whose current text differs from the shipped one.
+    pub fn builtin_edited(&self) -> bool {
+        self.builtin_original
+            .as_deref()
+            .is_some_and(|original| original != self.body)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +122,15 @@ impl<'connection> PromptRepository<'connection> {
     /// Saves a new version. Returns false when the prompt no longer exists.
     pub fn save(&self, id: i64, draft: &PromptDraft, now_ms: i64) -> Result<bool> {
         let draft = normalized(draft)?;
+        if let Some(current) = self.get(id)?
+            && current.builtin_key.is_some()
+            && current.name.to_lowercase() != draft.name.to_lowercase()
+        {
+            return Err(PersistenceError::Validation {
+                field: "prompt_name",
+                reason: "a built-in prompt keeps its name",
+            });
+        }
         let transaction = self.connection.unchecked_transaction()?;
         let updated = transaction
             .execute(
@@ -133,6 +176,15 @@ impl<'connection> PromptRepository<'connection> {
     }
 
     pub fn delete(&self, id: i64) -> Result<bool> {
+        if self
+            .get(id)?
+            .is_some_and(|prompt| prompt.builtin_key.is_some())
+        {
+            return Err(PersistenceError::Validation {
+                field: "prompt",
+                reason: "built-in prompts cannot be deleted",
+            });
+        }
         Ok(self
             .connection
             .execute("DELETE FROM prompts WHERE id = ?1", [id])?
@@ -148,6 +200,94 @@ impl<'connection> PromptRepository<'connection> {
                 prompt_row,
             )
             .optional()?)
+    }
+
+    /// The built-in prompt stored under `key`, at its latest version.
+    pub fn builtin(&self, key: &str) -> Result<Option<Prompt>> {
+        Ok(self
+            .connection
+            .query_row(
+                &format!("{SELECT_LATEST} WHERE p.builtin_key = ?1"),
+                [key],
+                prompt_row,
+            )
+            .optional()?)
+    }
+
+    /// Adds the built-in prompt `key` if it is missing. When the shipped
+    /// text changed and the user never edited the prompt, saves the new text
+    /// as its next version; an edited prompt keeps the user's text. Returns
+    /// the prompt's id.
+    pub fn ensure_builtin(&self, key: &str, draft: &PromptDraft, now_ms: i64) -> Result<i64> {
+        let draft = normalized(draft)?;
+        if let Some(current) = self.builtin(key)? {
+            if current.builtin_original.as_deref() != Some(draft.body.as_str()) {
+                if current.builtin_original.as_deref() == Some(current.body.as_str()) {
+                    self.save(
+                        current.id,
+                        &PromptDraft {
+                            name: current.name.clone(),
+                            tags: current.tags.clone(),
+                            body: draft.body.clone(),
+                        },
+                        now_ms,
+                    )?;
+                }
+                self.connection.execute(
+                    "UPDATE prompts SET builtin_original = ?2 WHERE id = ?1",
+                    params![current.id, draft.body],
+                )?;
+            }
+            return Ok(current.id);
+        }
+        // A user prompt may already have the name; the built-in then gets a
+        // marked one instead of taking the user's.
+        let mut attempt = 0;
+        loop {
+            let name = match attempt {
+                0 => draft.name.clone(),
+                1 => format!("{} (built-in)", draft.name),
+                n => format!("{} (built-in {n})", draft.name),
+            };
+            let candidate = PromptDraft {
+                name,
+                ..draft.clone()
+            };
+            match self.create(&candidate, now_ms) {
+                Ok(id) => {
+                    self.connection.execute(
+                        "UPDATE prompts SET builtin_key = ?2, builtin_original = ?3 WHERE id = ?1",
+                        params![id, key, draft.body],
+                    )?;
+                    return Ok(id);
+                }
+                Err(PersistenceError::Validation {
+                    field: "prompt_name",
+                    ..
+                }) if attempt < 20 => attempt += 1,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Saves a built-in prompt's shipped text as its newest version. Returns
+    /// false for a prompt that does not exist or is not built in.
+    pub fn reset_builtin(&self, id: i64, now_ms: i64) -> Result<bool> {
+        let Some(current) = self.get(id)? else {
+            return Ok(false);
+        };
+        let Some(original) = current.builtin_original.clone() else {
+            return Ok(false);
+        };
+        self.save(
+            id,
+            &PromptDraft {
+                name: current.name,
+                tags: current.tags,
+                body: original,
+            },
+            now_ms,
+        )
     }
 
     /// Every prompt at its latest version, by name.
@@ -178,7 +318,7 @@ impl<'connection> PromptRepository<'connection> {
 }
 
 const SELECT_LATEST: &str = "SELECT p.id, p.name, p.tags_json, v.body, v.version, \
-     p.created_at_ms, p.updated_at_ms FROM prompts p \
+     p.created_at_ms, p.updated_at_ms, p.builtin_key, p.builtin_original FROM prompts p \
      JOIN prompt_versions v ON v.prompt_id = p.id \
      AND v.version = (SELECT MAX(version) FROM prompt_versions WHERE prompt_id = p.id)";
 
@@ -192,6 +332,8 @@ fn prompt_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Prompt> {
         version: row.get(4)?,
         created_at_ms: row.get(5)?,
         updated_at_ms: row.get(6)?,
+        builtin_key: row.get(7)?,
+        builtin_original: row.get(8)?,
     })
 }
 

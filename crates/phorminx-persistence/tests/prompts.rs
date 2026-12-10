@@ -103,7 +103,7 @@ fn names_are_unique_and_inputs_are_validated() {
         })
     ));
     assert!(matches!(
-        prompts.create(&draft("Long", &[], &"x".repeat(5_000)), NOW),
+        prompts.create(&draft("Long", &[], &"x".repeat(32_001)), NOW),
         Err(PersistenceError::Validation {
             field: "prompt_body",
             ..
@@ -155,4 +155,147 @@ fn prompts_survive_reopening_the_database() {
         .unwrap();
     let reopened = Persistence::open(&path).unwrap();
     assert_eq!(reopened.prompts().get(id).unwrap().unwrap().name, "Kept");
+}
+
+#[test]
+fn built_ins_are_seeded_once_and_refreshed_only_while_unedited() {
+    let (_directory, database) = open_temp();
+    let prompts = database.prompts();
+    let shipped = draft(
+        "Formatting: Light",
+        &["built-in", "dictation"],
+        "Fix punctuation.",
+    );
+    let id = prompts
+        .ensure_builtin("format.light", &shipped, NOW)
+        .unwrap();
+    assert_eq!(
+        prompts
+            .ensure_builtin("format.light", &shipped, NOW + 1)
+            .unwrap(),
+        id
+    );
+    let seeded = prompts.builtin("format.light").unwrap().unwrap();
+    assert_eq!(seeded.id, id);
+    assert_eq!(seeded.version, 1);
+    assert_eq!(seeded.builtin_key.as_deref(), Some("format.light"));
+    assert!(!seeded.builtin_edited());
+    assert!(prompts.builtin("format.strong").unwrap().is_none());
+
+    // An update ships new text: an unedited built-in follows it.
+    let updated = draft("Formatting: Light", &[], "Fix punctuation and spacing.");
+    prompts
+        .ensure_builtin("format.light", &updated, NOW + 2)
+        .unwrap();
+    let refreshed = prompts.get(id).unwrap().unwrap();
+    assert_eq!(refreshed.body, "Fix punctuation and spacing.");
+    assert_eq!(refreshed.version, 2);
+    assert_eq!(refreshed.tags, ["built-in", "dictation"]);
+
+    // The user's edit survives the next update; reset brings the new original.
+    prompts
+        .save(
+            id,
+            &draft("Formatting: Light", &["built-in"], "Mine."),
+            NOW + 3,
+        )
+        .unwrap();
+    assert!(prompts.get(id).unwrap().unwrap().builtin_edited());
+    prompts
+        .ensure_builtin(
+            "format.light",
+            &draft("Formatting: Light", &[], "Newest."),
+            NOW + 4,
+        )
+        .unwrap();
+    let kept = prompts.get(id).unwrap().unwrap();
+    assert_eq!(kept.body, "Mine.");
+    assert_eq!(kept.builtin_original.as_deref(), Some("Newest."));
+    assert!(prompts.reset_builtin(id, NOW + 5).unwrap());
+    let reset = prompts.get(id).unwrap().unwrap();
+    assert_eq!(reset.body, "Newest.");
+    assert_eq!(reset.version, 4);
+    assert!(!reset.builtin_edited());
+    // History is kept: the user's version is still there.
+    assert!(
+        prompts
+            .versions(id)
+            .unwrap()
+            .iter()
+            .any(|version| version.body == "Mine.")
+    );
+}
+
+#[test]
+fn built_ins_keep_their_name_cannot_be_deleted_and_avoid_user_names() {
+    let (_directory, database) = open_temp();
+    let prompts = database.prompts();
+    let user = prompts
+        .create(&draft("Meeting instructions", &[], "My own."), NOW)
+        .unwrap();
+    let builtin = prompts
+        .ensure_builtin(
+            "meeting.default",
+            &draft("Meeting instructions", &[], "Help me."),
+            NOW,
+        )
+        .unwrap();
+    assert_ne!(user, builtin);
+    assert_eq!(
+        prompts.get(builtin).unwrap().unwrap().name,
+        "Meeting instructions (built-in)"
+    );
+    assert_eq!(prompts.get(user).unwrap().unwrap().body, "My own.");
+    assert!(matches!(
+        prompts.save(builtin, &draft("Renamed", &[], "Help me."), NOW),
+        Err(PersistenceError::Validation {
+            field: "prompt_name",
+            ..
+        })
+    ));
+    assert!(matches!(
+        prompts.delete(builtin),
+        Err(PersistenceError::Validation {
+            field: "prompt",
+            ..
+        })
+    ));
+    assert!(prompts.get(builtin).unwrap().is_some());
+    assert!(!prompts.reset_builtin(user, NOW).unwrap());
+    assert!(prompts.delete(user).unwrap());
+}
+
+#[test]
+fn built_in_columns_are_added_to_an_existing_library() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("phorminx.sqlite3");
+    {
+        let database = Persistence::open(&path).unwrap();
+        database
+            .prompts()
+            .create(&draft("Old", &[], "Kept."), NOW)
+            .unwrap();
+    }
+    // Simulate a database written before built-ins existed.
+    {
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "DROP INDEX prompts_builtin_key;                  ALTER TABLE prompts DROP COLUMN builtin_original;                  ALTER TABLE prompts DROP COLUMN builtin_key;                  DELETE FROM persistence_settings WHERE key = 'schema_fingerprint';",
+            )
+            .unwrap();
+    }
+    let database = Persistence::open(&path).unwrap();
+    let prompts = database.prompts();
+    let old = prompts.list().unwrap();
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0].builtin_key, None);
+    prompts
+        .ensure_builtin(
+            "format.strong",
+            &draft("Formatting: Strong", &[], "Rewrite."),
+            NOW,
+        )
+        .unwrap();
+    assert_eq!(prompts.list().unwrap().len(), 2);
 }

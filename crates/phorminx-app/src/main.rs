@@ -7681,6 +7681,8 @@ impl DictationContext {
     /// Replaces prompt references in custom instructions with each prompt's
     /// latest text, so library edits apply to the next dictation.
     fn resolve_prompts(&mut self, persistence: &Persistence) {
+        // Built-in formatting texts may have been edited in Prompts.
+        phorminx_app::builtin_prompts::apply_formatting(persistence);
         if let FormatProfile::Custom(instructions) = &self.formatting.profile {
             let resolved = phorminx_app::prompts::resolve_with(persistence, instructions);
             if !resolved.missing.is_empty() {

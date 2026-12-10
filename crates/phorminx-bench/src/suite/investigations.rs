@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use phorminx_app::investigation_assistant::ANSWER_INSTRUCTIONS;
+use phorminx_app::investigation_assistant::{ANSWER_INSTRUCTIONS, answer_instructions};
 use phorminx_app::investigation_links::{fetch_preview, parse_metadata};
 use phorminx_assistant::{ChatMessage, ChatRole};
 use phorminx_core::benchmark_report::{Example, Measure, character_error_rate, mean};
@@ -199,7 +199,7 @@ pub fn measure(assets: &Assets, models: &[String], repeats: u32) -> Result<Featu
     let messages = [
         ChatMessage {
             role: ChatRole::System,
-            content: ANSWER_INSTRUCTIONS.into(),
+            content: answer_instructions(ANSWER_INSTRUCTIONS),
         },
         ChatMessage {
             role: ChatRole::User,

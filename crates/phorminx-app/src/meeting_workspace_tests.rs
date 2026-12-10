@@ -659,7 +659,14 @@ fn missing_provider_keeps_cutoff_retryable_while_new_speech_accumulates() {
 #[test]
 fn context_budget_includes_preset_and_does_not_consume_rejected_portion() {
     let mut f = fixture();
-    let text = "a".repeat(CONTEXT_BYTES);
+    // An empty preset still sends the built-in meeting instructions and the
+    // rules about untrusted transcripts.
+    let fallback = crate::builtin_prompts::with_meeting_rules(
+        crate::builtin_prompts::MEETING_INSTRUCTIONS_TEXT,
+    )
+    .len();
+    let text = "a".repeat(CONTEXT_BYTES - fallback);
+    f.host.config.preset = "Help with this meeting. ".repeat(20);
     f.host.boundaries.request_cutoff(1, 10).unwrap();
     segment(&mut f.host, 0, 10, &text);
     assert!(

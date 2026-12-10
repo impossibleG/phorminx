@@ -40,11 +40,14 @@
     const rows = shown.map((prompt) => {
       const button = el('button', prompt.id === selectedId ? 'active' : '');
       button.type = 'button';
-      button.append(el('small', '', `v${prompt.version} · ${when(prompt.updatedAtMs)}${prompt.tags.length ? ' · ' + prompt.tags.map((tag) => '#' + tag).join(' ') : ''}`), el('strong', '', prompt.name), el('span', '', prompt.body));
+      const title = el('strong', '', prompt.name);
+      if (prompt.builtinKey) title.append(' ', el('span', 'prompt-badge', 'Built-in'));
+      const usedBy = el('span', 'prompt-used-by', (prompt.usedBy || []).length ? `Used by: ${prompt.usedBy.join(', ')}` : 'Not used anywhere');
+      button.append(el('small', '', `v${prompt.version} · ${when(prompt.updatedAtMs)}${prompt.tags.length ? ' · ' + prompt.tags.map((tag) => '#' + tag).join(' ') : ''}`), title, el('span', '', prompt.body), usedBy);
       button.addEventListener('click', () => select(prompt.id));
       return button;
     });
-    if (!rows.length) rows.push(el('div', 'record-row', library.length ? 'No prompts match.' : 'No prompts yet. Create one to reuse it with @ in any instruction field.'));
+    if (!rows.length) rows.push(el('div', 'record-row', library.length ? 'No prompts match.' : 'No prompts yet. Create one to use it in any instruction field.'));
     byId('prompt-list').replaceChildren(...rows);
   }
 
@@ -57,8 +60,15 @@
     byId('prompt-name').value = prompt?.name || '';
     byId('prompt-tags-input').value = prompt?.tags.join(', ') || '';
     byId('prompt-body').value = prompt?.body || '';
-    byId('delete-prompt').hidden = !prompt;
+    // Built-ins keep their name and cannot be deleted; they can be reset.
+    byId('prompt-name').disabled = Boolean(prompt?.builtinKey);
+    byId('delete-prompt').hidden = !prompt || Boolean(prompt.builtinKey);
     byId('delete-prompt').textContent = 'Delete prompt';
+    byId('reset-prompt').hidden = !prompt?.builtinKey || !prompt.builtinEdited;
+    const meta = byId('prompt-meta');
+    meta.replaceChildren();
+    if (prompt?.builtinKey) meta.append(el('span', 'prompt-badge', 'Built-in'), el('span', '', 'Ships with Phorminx. Edit it freely; Reset to original brings the shipped text back.'));
+    if (prompt) meta.append(el('span', 'prompt-used-by', (prompt.usedBy || []).length ? `Used by: ${prompt.usedBy.join(', ')}` : 'Not used anywhere'));
     notice('');
     renderList();
     await renderVersions();
@@ -123,7 +133,7 @@
     try {
       const saved = await invoke('prompt_save', {
         id,
-        name: byId('prompt-name').value,
+        name: current?.builtinKey ? current.name : byId('prompt-name').value,
         tags: byId('prompt-tags-input').value.split(',').map((tag) => tag.trim()).filter(Boolean),
         body: byId('prompt-body').value,
       });
@@ -140,7 +150,7 @@
       pendingDelete = true;
       byId('delete-prompt').textContent = 'Delete anyway';
       notice(usages.length
-        ? `Used in: ${usages.join('; ')}. Those references will show as missing and add nothing until you replace them. Press again to delete.`
+        ? `In use by: ${usages.join('; ')}. Those places will show “Prompt missing, choose one” and add nothing until you choose another prompt. Press again to delete.`
         : 'Not used anywhere. Press again to delete this prompt and its history.');
       return;
     }
@@ -150,6 +160,15 @@
       await load();
       await select(null);
       notice('Prompt deleted.');
+    } catch (error) { notice(String(error)); }
+  });
+
+  byId('reset-prompt').addEventListener('click', async () => {
+    if (selectedId === null) return;
+    try {
+      await invoke('prompt_reset', {id: selectedId});
+      await changed(selectedId);
+      notice('The original text is back, saved as a new version.');
     } catch (error) { notice(String(error)); }
   });
 

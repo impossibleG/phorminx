@@ -4,6 +4,7 @@ pub mod ai_connect;
 pub mod ai_link;
 pub mod ai_setup;
 pub mod benchmarks;
+pub mod builtin_prompts;
 pub mod feedback;
 pub mod feedback_status;
 #[cfg(test)]

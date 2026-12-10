@@ -1565,6 +1565,19 @@ fn run_shell(
     events: Sender<ProductShellEvent>,
     ready: SyncSender<Result<(), String>>,
 ) -> Result<(), String> {
+    // Built-in prompts join the library, and prompt fields that still hold
+    // free text point at prompts, before anything reads them.
+    if let Some(directory) = store.path().parent()
+        && let Ok(persistence) = phorminx_persistence::Persistence::open(&database_path)
+        && let Err(error) = crate::builtin_prompts::prepare(
+            &store,
+            &persistence,
+            &phorminx_assistant::ConfigStore::new(directory.join("assistant.json")),
+            now_ms(),
+        )
+    {
+        eprintln!("event=prompt_prepare_failed error={error}");
+    }
     let bridge =
         UiBridge::open(store.clone(), &database_path).map_err(|error| error.to_string())?;
     // Starts the engine only; Tor stays off until the user enables messaging.
@@ -1738,6 +1751,7 @@ fn run_shell(
             prompt_save,
             prompt_restore,
             prompt_usages,
+            prompt_reset,
             prompt_delete,
             prompt_open,
             prompt_take_focus,
@@ -2085,6 +2099,20 @@ struct PromptView {
     body: String,
     version: i64,
     updated_at_ms: i64,
+    /// Set for a prompt Phorminx ships with.
+    builtin_key: Option<String>,
+    /// A built-in whose text differs from the shipped one.
+    builtin_edited: bool,
+    /// Every place the prompt is used.
+    used_by: Vec<String>,
+}
+
+/// The meeting and Action configuration, for "Used by".
+fn assistant_config(state: &HostState) -> Option<phorminx_assistant::AssistantConfig> {
+    let directory = state.store.path().parent()?;
+    phorminx_assistant::ConfigStore::new(directory.join("assistant.json"))
+        .load()
+        .ok()
 }
 
 #[derive(Serialize)]
@@ -2106,21 +2134,23 @@ fn now_ms() -> i64 {
 
 #[tauri::command(async)]
 fn prompts_list(state: State<'_, HostState>) -> Result<Vec<PromptView>, String> {
-    let prompts = state
-        .bridge
-        .lock()
-        .map_err(|_| "Prompts are unavailable.")?
-        .prompts()
-        .map_err(|error| error.to_string())?;
+    let assistant = assistant_config(&state);
+    let mut bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
+    bridge.reload_settings().map_err(|error| error.to_string())?;
+    let prompts = bridge.prompts().map_err(|error| error.to_string())?;
+    let mut usages = bridge.prompt_usage_map(assistant.as_ref());
     Ok(prompts
         .into_iter()
         .map(|prompt| PromptView {
+            builtin_edited: prompt.builtin_edited(),
+            used_by: usages.remove(&prompt.id).unwrap_or_default(),
             id: prompt.id,
             name: prompt.name,
             tags: prompt.tags,
             body: prompt.body,
             version: prompt.version,
             updated_at_ms: prompt.updated_at_ms,
+            builtin_key: prompt.builtin_key,
         })
         .collect())
 }
@@ -2152,16 +2182,16 @@ fn prompt_save(
     body: String,
     state: State<'_, HostState>,
 ) -> Result<i64, String> {
-    state
-        .bridge
-        .lock()
-        .map_err(|_| "Prompts are unavailable.")?
+    let bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
+    let saved = bridge
         .save_prompt(
             id,
             &phorminx_persistence::PromptDraft { name, tags, body },
             now_ms(),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    bridge.apply_prompt_changes();
+    Ok(saved)
 }
 
 #[tauri::command(async)]
@@ -2171,29 +2201,34 @@ fn prompt_restore(id: i64, version: i64, state: State<'_, HostState>) -> Result<
         .lock()
         .map_err(|_| "Prompts are unavailable.")?
         .restore_prompt(id, version, now_ms())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if let Ok(bridge) = state.bridge.lock() {
+        bridge.apply_prompt_changes();
+    }
+    Ok(())
 }
 
 /// Every place that refers to the prompt, so deleting it can warn first.
 #[tauri::command(async)]
 fn prompt_usages(id: i64, state: State<'_, HostState>) -> Result<Vec<String>, String> {
+    let assistant = assistant_config(&state);
     let mut bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
     bridge.reload_settings().map_err(|error| error.to_string())?;
-    let mut usages = bridge.prompt_usages(id).map_err(|error| error.to_string())?;
-    let prompt = bridge
-        .prompts()
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|prompt| prompt.id == id);
-    drop(bridge);
-    if let Some(prompt) = prompt
-        && let Some(directory) = state.store.path().parent()
-        && let Ok(config) =
-            phorminx_assistant::ConfigStore::new(directory.join("assistant.json")).load()
-    {
-        usages.extend(crate::prompts::assistant_usages(&config, &prompt));
-    }
-    Ok(usages)
+    Ok(bridge
+        .prompt_usage_map(assistant.as_ref())
+        .remove(&id)
+        .unwrap_or_default())
+}
+
+/// Saves a built-in prompt's shipped text as its newest version.
+#[tauri::command(async)]
+fn prompt_reset(id: i64, state: State<'_, HostState>) -> Result<(), String> {
+    state
+        .bridge
+        .lock()
+        .map_err(|_| "Prompts are unavailable.")?
+        .reset_prompt(id, now_ms())
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -2378,19 +2413,50 @@ fn open_feedback(app: &tauri::AppHandle) -> Result<(), String> {
             .set_focus()
             .map_err(|_| "Feedback could not be focused.")?;
     } else {
+        let height = feedback_height(app);
         WebviewWindowBuilder::new(
             app,
             "feedback",
             WebviewUrl::App("tauri-preview/feedback.html".into()),
         )
         .title("Phorminx · Feedback")
-        .inner_size(600.0, 570.0)
+        .inner_size(FEEDBACK_WIDTH, height)
         .min_inner_size(420.0, 400.0)
+        .center()
         .resizable(true)
         .build()
         .map_err(|_| "Feedback could not be opened.")?;
     }
     Ok(())
+}
+
+const FEEDBACK_WIDTH: f64 = 600.0;
+/// Tall enough for the whole form without scrolling; the website comment
+/// option makes it about 820 px, which scrolls.
+const FEEDBACK_HEIGHT: f64 = 780.0;
+/// Room left for the title bar and a little space around the window.
+const FEEDBACK_SCREEN_MARGIN: f64 = 60.0;
+
+/// The feedback window's height in logical pixels, clamped to the work area
+/// of the monitor the main window is on (else the primary monitor).
+fn feedback_height(app: &tauri::AppHandle) -> f64 {
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|window| window.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let available = monitor.map(|monitor| {
+        f64::from(monitor.work_area().size.height) / monitor.scale_factor().max(0.5)
+    });
+    clamped_feedback_height(available)
+}
+
+fn clamped_feedback_height(work_area_height: Option<f64>) -> f64 {
+    match work_area_height {
+        Some(available) if available.is_finite() && available > 0.0 => {
+            FEEDBACK_HEIGHT.min(available - FEEDBACK_SCREEN_MARGIN).max(400.0)
+        }
+        _ => FEEDBACK_HEIGHT,
+    }
 }
 
 fn present_feedback(
@@ -2410,6 +2476,14 @@ fn present_feedback(
 mod tests {
     use super::*;
     use crate::ui_bridge::UiMutation;
+
+    #[test]
+    fn feedback_window_fits_the_work_area() {
+        assert_eq!(clamped_feedback_height(None), 780.0);
+        assert_eq!(clamped_feedback_height(Some(1040.0)), 780.0);
+        assert_eq!(clamped_feedback_height(Some(728.0)), 668.0);
+        assert_eq!(clamped_feedback_height(Some(300.0)), 400.0);
+    }
 
     #[test]
     fn startup_registration_is_dispatched_before_runtime_restart() {

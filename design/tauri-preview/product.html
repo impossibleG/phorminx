@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="product.css">
   <link rel="stylesheet" href="instruction-field.css">
+  <link rel="stylesheet" href="prompt-picker.css">
   <link rel="stylesheet" href="investigations.css">
   <link rel="stylesheet" href="ai-setup.css">
   <link rel="stylesheet" href="benchmarks.css">
@@ -25,6 +26,7 @@
   <script src="saved-session.js" defer></script>
   <script src="preview.js" defer></script>
   <script src="instruction-field.js" defer></script>
+  <script src="prompt-picker.js" defer></script>
   <script src="action-wizard.js" defer></script>
   <script src="product.js" defer></script>
   <script src="prompts.js" defer></script>
@@ -102,14 +104,14 @@
             <label>Formatting<select id="profile-style"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label>
             <label>Language<input id="profile-language" placeholder="Use default language"></label>
             <label>Insertion<select id="profile-insertion"><option value="automatic">Automatic</option><option value="direct">Direct</option><option value="clipboard">Clipboard only</option></select></label>
-            <label>Custom instructions<textarea id="profile-instructions" rows="5" placeholder="Only for Custom formatting. Type @ to insert a prompt." data-instruction-field></textarea></label>
+            <label>Custom instructions<textarea id="profile-instructions" rows="5" data-prompt-picker data-prompt-default="format.balanced" data-prompt-place="Profiles"></textarea></label>
             <label class="check-row"><input id="profile-deny" type="checkbox">Block dictation in this application</label>
             <div class="action-form-buttons"><button type="submit" class="primary">Save profile</button><button id="delete-profile" type="button" hidden>Delete profile</button><span id="profile-result" role="status"></span></div>
           </form>
         </section>
         <section id="prompts" class="page" hidden>
           <div class="page-head"><div><small>INSTRUCTIONS</small><h1>Prompts</h1></div><button id="new-prompt" type="button" class="primary">New prompt</button></div>
-          <p class="page-intro">Reusable instructions. Type @ in any instruction field to insert one; it always uses the latest version saved here.</p>
+          <p class="page-intro">Reusable instructions, the built-in ones too. Every prompt field in Phorminx picks one from here and always uses the latest version saved here.</p>
           <div class="prompts-layout">
             <div class="prompts-browser">
               <input id="prompt-query" aria-label="Search prompts" placeholder="Search prompts…" autocomplete="off">
@@ -121,8 +123,9 @@
                 <input id="prompt-id" type="hidden">
                 <label>Name<input id="prompt-name" maxlength="80" required placeholder="Meeting notes"></label>
                 <label>Tags<input id="prompt-tags-input" placeholder="work, email" autocomplete="off"></label>
-                <label>Instructions<textarea id="prompt-body" rows="9" maxlength="4096" required placeholder="What the model should do"></textarea></label>
-                <div class="action-form-buttons"><button type="submit" class="primary">Save version</button><button id="delete-prompt" type="button" hidden>Delete prompt</button><span id="prompt-result" role="status"></span></div>
+                <label>Instructions<textarea id="prompt-body" rows="9" maxlength="32000" required placeholder="What the model should do"></textarea></label>
+                <div id="prompt-meta" class="prompt-editor-meta"></div>
+                <div class="action-form-buttons"><button type="submit" class="primary">Save version</button><button id="reset-prompt" type="button" hidden>Reset to original</button><button id="delete-prompt" type="button" hidden>Delete prompt</button><span id="prompt-result" role="status"></span></div>
               </form>
               <section class="prompt-versions" aria-labelledby="prompt-versions-title"><h2 id="prompt-versions-title">Versions</h2><div id="prompt-versions"></div></section>
             </article>
@@ -175,7 +178,7 @@
                 <span id="action-template-hint" class="field-hint" data-hint="template"></span>
               </div>
               <label data-mode-panel="ai-json" hidden>Local model<input id="action-model" list="action-model-options" maxlength="200" placeholder="for example qwen2.5:7b" spellcheck="false" autocomplete="off"><datalist id="action-model-options"></datalist><span class="field-hint" data-hint="model"></span></label>
-              <label class="wide" data-mode-panel="ai-json" hidden>Instructions for local model<textarea id="action-prompt" rows="5" placeholder="Describe the JSON to produce. Type @ to insert a prompt." data-instruction-field></textarea><span class="field-hint" data-hint="prompt"></span></label>
+              <label class="wide" data-mode-panel="ai-json" hidden>Instructions for local model<textarea id="action-prompt" rows="5" data-prompt-picker data-prompt-place="Actions"></textarea><span class="field-hint" data-hint="prompt"></span></label>
             </fieldset>
             <fieldset class="wizard-step" data-step="3" hidden>
               <legend>Security</legend>
@@ -250,7 +253,7 @@
             <form id="dictation-form" class="preferences-form">
               <div class="setting-card"><small>LISTENING</small><div class="setting-form"><label>Microphone<select id="dictation-microphone"><option value="">Windows default</option></select></label><label>Ignore sounds quieter than<input id="minimum-rms-slider" type="range" min="0" max="100" step="1"><span class="range-ends"><span>Quiet room</span><span>Noisy room</span></span></label><input id="minimum-rms" type="hidden"><div class="model-summary"><span>Speech model</span><strong id="dictation-speech-summary">…</strong><button type="button" data-settings-jump="models">Change</button></div></div></div>
               <div class="setting-card"><small>FORMATTING</small><div class="setting-form"><label>Strength<select id="formatting-strength"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label><label title="Each pass reformats the previous result; a failed pass keeps the last good text.">Formatting passes<select id="formatting-passes"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><div class="model-summary"><span>Formatting model</span><strong id="formatting-model-summary">…</strong><button type="button" data-settings-jump="models">Change</button></div></div><p id="formatting-hint" class="setting-hint" hidden></p></div>
-              <div class="setting-card"><small>CUSTOM</small><label class="stack-label" for="custom-instructions">Instructions for Custom formatting</label><textarea id="custom-instructions" rows="7" placeholder="Used for Custom formatting. Type @ to insert a prompt." data-instruction-field></textarea></div>
+              <div class="setting-card"><small>CUSTOM</small><label class="stack-label" for="custom-instructions">Instructions for Custom formatting</label><textarea id="custom-instructions" rows="7" data-prompt-picker data-prompt-default="format.balanced" data-prompt-place="Dictation"></textarea></div>
               <div class="moved-note"><strong>Moved to Settings › Models</strong><div class="moved-chips"><span>Mode · now one speech list</span><span>Compute backend · now "Runs on"</span><span>Language</span><span>Local model · now "Dictation formatting"</span><span>Model residency · now "Memory use"</span></div></div>
               <div class="preferences-save"><button class="primary" type="submit">Save dictation</button><span id="dictation-result" role="status"></span></div>
             </form>
@@ -261,7 +264,7 @@
               <div class="setting-card"><small>AUDIO</small><div class="setting-form"><label>Computer sound<select id="output-device"><option value="">Windows default</option></select></label><label>Microphone<select id="input-device"><option value="">Windows default</option></select></label><label>Lock in live text after<select id="live-text-lock-in"><option value="3">3 seconds</option><option value="5" selected>5 seconds (default)</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label></div></div>
               <div class="setting-card"><small>AFTER THE MEETING · NEW</small><div class="setting-form"><label class="check-row"><input id="meeting-final-transcript" type="checkbox">Make a final transcript</label><p class="setting-hint tight">Runs the whole recording again with the most accurate model when the meeting ends</p><label class="check-row"><input id="meeting-fix-words" type="checkbox">Fix unclear words</label><p class="setting-hint tight">A local model corrects garbled words. It never adds or removes sentences.</p><label>Keep the recording<select id="meeting-keep-recording"><option value="after-final">Delete once the final transcript is done</option><option value="thirty-days">Keep for 30 days</option><option value="until-deleted">Keep until I delete it</option></select></label></div></div>
               <div class="setting-card"><small>TRANSLATION</small><div class="setting-form"><label>Translate into<select id="translation-language"><option value="">Off</option></select></label></div><p id="translation-notice" class="setting-hint"></p><small class="card-sub">SAVING</small><div class="setting-form"><label>Download format<select id="meeting-download-format"><option value="markdown">Markdown (.md)</option><option value="text">Plain text (.txt)</option></select></label></div></div>
-              <div class="setting-card wide assistant-card"><div class="provider-fields"><small>ASSISTANT</small><label class="stack-label" for="provider-preset">Default instructions for every meeting</label><textarea id="provider-preset" rows="4" placeholder="How the assistant should help during meetings. Type @ to insert a prompt." data-instruction-field></textarea></div><div class="assistant-side setting-form"><label>Commentary every<select id="meeting-commentary-interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label><button class="primary" type="button" id="meetings-save">Save meetings</button><span id="meetings-result" role="status"></span></div></div>
+              <div class="setting-card wide assistant-card"><div class="provider-fields"><small>ASSISTANT</small><label class="stack-label" for="provider-preset">Default instructions for every meeting</label><textarea id="provider-preset" rows="4" data-prompt-picker data-prompt-default="meeting.instructions" data-prompt-place="Meetings"></textarea></div><div class="assistant-side setting-form"><label>Commentary every<select id="meeting-commentary-interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label><button class="primary" type="button" id="meetings-save">Save meetings</button><span id="meetings-result" role="status"></span></div></div>
             </div>
           </div>
           <div id="settings-models" class="settings-panel" hidden>
@@ -441,7 +444,7 @@
             <section class="pane plan-pane"><div id="plan-empty" class="plan-empty"><strong>Prepare a meeting before it starts.</strong><p>Give it a time, instructions, important items and material (notes, PDFs, Word files, images, voice notes). The assistant uses all of it for commentary and answers once you start the meeting from here.</p></div>
               <form id="plan-form" class="plan-form" hidden>
                 <div class="plan-row"><label class="plan-title-field">Title<input id="plan-title" maxlength="200" required placeholder="For example: Budget review with Ana"></label><label>When<input id="plan-when" type="datetime-local"></label><label>Reminder<select id="plan-reminder"><option value="">No reminder</option><option value="0">At the start</option><option value="5">5 minutes before</option><option value="10">10 minutes before</option><option value="15">15 minutes before</option><option value="30">30 minutes before</option><option value="60">1 hour before</option></select></label></div>
-                <label>Instructions for the assistant<textarea id="plan-instructions" rows="3" maxlength="32000" placeholder="What this meeting is about and how the assistant should help."></textarea></label>
+                <label>Instructions for the assistant<textarea id="plan-instructions" rows="3" data-prompt-picker data-prompt-optional data-prompt-place="Meetings"></textarea></label>
                 <div class="plan-block"><div class="plan-block-head"><h3>Important items</h3><button id="plan-suggest" type="button">Suggest items</button></div><p class="plan-hint">Always in the assistant’s mind. You can also add and tick them off during the meeting.</p><ul id="plan-items" class="plan-items"></ul><div id="plan-suggestions" class="plan-suggestions"></div><div class="items-add"><input id="plan-item-text" maxlength="500" placeholder="Add an item…" aria-label="Add an important item" autocomplete="off"><button id="plan-item-add" type="button">Add</button></div></div>
                 <div class="plan-block"><div class="plan-block-head"><h3>Material</h3><span class="plan-hint">Looked up when it matches what is being said.</span></div><div class="plan-material-add"><textarea id="plan-material-text" rows="2" placeholder="Paste notes, an agenda or an email…" aria-label="Material text"></textarea><div class="plan-material-buttons"><button id="plan-material-add" type="button">Add text</button><label class="file-button">Add files<input id="plan-files" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.gif,.bmp"></label><button id="plan-voice" type="button">Record a voice note</button></div></div><div id="plan-materials" class="plan-materials"></div></div>
                 <div class="plan-block"><div class="plan-block-head"><h3>Briefing</h3><button id="plan-briefing-write" type="button">Write from material</button></div><textarea id="plan-briefing" rows="5" maxlength="32000" placeholder="A short summary the assistant keeps in mind. Write it yourself or let the assistant draft it."></textarea></div>

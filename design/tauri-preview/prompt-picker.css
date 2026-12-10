@@ -1,0 +1,79 @@
+/* Prompt picker field: a read-only box with the chosen prompt, scrollable. */
+.prompt-picker{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0;min-height:92px;max-height:190px;border:1px solid #394046;border-radius:4px;background:#101416;color:#e8e5dd;padding:9px 10px;font:12px/1.5 "Segoe UI",Arial,sans-serif;text-align:left;cursor:pointer}
+.prompt-picker:hover{border-color:#5b646a}
+.prompt-picker:focus-visible{outline:2px solid #c69767;outline-offset:1px}
+.prompt-picker-head{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
+.prompt-picker-head strong{font-weight:600;font-size:12px;color:#e8e5dd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt-picker-change{margin-left:auto;flex:none;color:#c69767;font-size:11px}
+.prompt-picker:hover .prompt-picker-change{text-decoration:underline}
+.prompt-picker-text{display:block;flex:1 1 auto;min-height:0;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#a8adb0;scrollbar-width:thin;scrollbar-color:#394046 transparent}
+.prompt-picker-note{flex:none;color:#858c90;font-size:10px}
+.prompt-badge{flex:none;border:1px solid #c69767;border-radius:999px;color:#ecd6bf;background:rgba(198,151,103,.14);padding:0 7px;font-size:9.5px;letter-spacing:.04em;line-height:1.6}
+.prompt-picker.missing{border-color:#d0605a}
+.prompt-picker.missing .prompt-picker-head strong{color:#f2c2be}
+.prompt-picker.empty .prompt-picker-head strong{color:#a8adb0;font-weight:500}
+
+/* The panel floats over the page; it never pushes content. */
+.prompt-panel{position:fixed;z-index:60;display:flex;flex-direction:column;gap:9px;padding:14px 14px 10px;background:#1d2225;border:1px solid #394046;border-radius:8px;box-shadow:0 14px 36px rgba(0,0,0,.5);font:12px "Segoe UI",Arial,sans-serif;color:#e8e5dd;text-align:left;overflow:hidden}
+.prompt-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex:none}
+.prompt-panel-head small{color:#c69767;font-size:9px;letter-spacing:.12em}
+.prompt-panel-head h2{margin:3px 0 0;font-size:15px;font-weight:500}
+.prompt-panel button{border:1px solid #394046;border-radius:4px;background:#101416;color:#e8e5dd;padding:7px 11px;font:11px "Segoe UI",Arial,sans-serif;cursor:pointer}
+.prompt-panel button:hover:not(:disabled){border-color:#c69767}
+.prompt-panel button:disabled{opacity:.45;cursor:default}
+.prompt-panel button.primary{background:#c69767;border-color:#c69767;color:#0e1113;font-weight:600}
+.prompt-panel button.link{border-color:transparent;background:transparent;color:#a8adb0;padding:7px 4px}
+.prompt-panel button.link:hover{color:#e8e5dd;border-color:transparent;text-decoration:underline}
+.prompt-panel .prompt-panel-close{border:0;background:transparent;font-size:18px;line-height:1;padding:2px 6px;color:#a8adb0}
+.prompt-panel input,.prompt-panel textarea{width:100%;border:1px solid #394046;border-radius:4px;background:#101416;color:#e8e5dd;padding:8px 10px;font:12px/1.45 "Segoe UI",Arial,sans-serif}
+.prompt-panel textarea{resize:vertical;min-height:140px}
+.prompt-panel input:disabled{opacity:.65}
+.prompt-panel-search{flex:none}
+.prompt-panel-tags{display:flex;flex-wrap:wrap;gap:5px;flex:none}
+.prompt-panel-tags:empty{display:none}
+.prompt-panel .prompt-panel-tags button{border-radius:999px;padding:2px 9px;font-size:10.5px;color:#a8adb0}
+.prompt-panel .prompt-panel-tags button.active{border-color:#c69767;color:#ecd6bf;background:rgba(198,151,103,.16)}
+.prompt-panel-list{flex:1 1 auto;min-height:90px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;border-top:1px solid #30363b;border-bottom:1px solid #30363b;padding:4px 0;scrollbar-width:thin;scrollbar-color:#394046 transparent}
+.prompt-panel-row{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:5px;cursor:pointer}
+.prompt-panel-row:hover{background:#262c30}
+.prompt-panel-row.selected{background:#2b3236;box-shadow:inset 2px 0 0 #c69767}
+.prompt-panel-row:focus-visible{outline:2px solid #c69767;outline-offset:-2px}
+.prompt-panel-row-title{display:flex;align-items:center;gap:7px;min-width:0}
+.prompt-panel-row-title strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt-panel-row-body{color:#a8adb0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt-panel-empty{margin:8px 9px;color:#a8adb0}
+.prompt-panel-preview{flex:none;max-height:120px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#394046 transparent}
+.prompt-panel-preview small{display:block;color:#858c90;font-size:10.5px}
+.prompt-panel-preview-body{margin:5px 0 0;white-space:pre-wrap;color:#d6d3cc;line-height:1.5}
+.prompt-panel-foot{display:flex;align-items:center;gap:7px;flex:none;flex-wrap:wrap}
+.prompt-panel-foot .spacer{flex:1}
+.prompt-panel-form{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto}
+.prompt-panel-form label{display:flex;flex-direction:column;gap:6px;color:#a8adb0;font-size:11px}
+.prompt-panel-hint{color:#858c90;font-size:10.5px}
+.prompt-panel-status{margin:0;min-height:15px;color:#c69767;font-size:11px;flex:none}
+.prompt-panel-status:empty{min-height:0}
+
+:root[data-theme="light"] .prompt-picker{background:#f7f5f0;border-color:#a5a39d;color:#202326}
+:root[data-theme="light"] .prompt-picker-head strong{color:#202326}
+:root[data-theme="light"] .prompt-picker-text,:root[data-theme="light"] .prompt-panel-row-body,:root[data-theme="light"] .prompt-panel-form label{color:#555b60}
+:root[data-theme="light"] .prompt-picker-change,:root[data-theme="light"] .prompt-panel-head small,:root[data-theme="light"] .prompt-panel-status{color:#815026}
+:root[data-theme="light"] .prompt-badge{border-color:#815026;color:#5b3d22;background:rgba(129,80,38,.10)}
+:root[data-theme="light"] .prompt-picker.missing{border-color:#b03028}
+:root[data-theme="light"] .prompt-picker.missing .prompt-picker-head strong{color:#7a2018}
+:root[data-theme="light"] .prompt-panel{background:#f7f5f0;border-color:#b9b7b0;color:#202326;box-shadow:0 14px 36px rgba(0,0,0,.16)}
+:root[data-theme="light"] .prompt-panel button,:root[data-theme="light"] .prompt-panel input,:root[data-theme="light"] .prompt-panel textarea{background:#fff;color:#202326;border-color:#a5a39d}
+:root[data-theme="light"] .prompt-panel button.primary{background:#815026;border-color:#815026;color:#fff}
+:root[data-theme="light"] .prompt-panel button.link,:root[data-theme="light"] .prompt-panel .prompt-panel-close{background:transparent;border-color:transparent;color:#555b60}
+:root[data-theme="light"] .prompt-panel-row:hover{background:#eae7e0}
+:root[data-theme="light"] .prompt-panel-row.selected{background:#e4e1da;box-shadow:inset 2px 0 0 #815026}
+:root[data-theme="light"] .prompt-panel-list{border-color:#d3d0c9}
+:root[data-theme="light"] .prompt-panel-preview-body{color:#2c2f32}
+
+/* Prompts page: built-in badge and where each prompt is used. */
+.prompt-used-by{display:block;color:#858c90;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt-editor-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:#a8adb0;font-size:11px}
+.prompt-editor-meta:empty{display:none}
+:root[data-theme="light"] .prompt-editor-meta{color:#555b60}
+.prompts-browser .record-list button span.prompt-badge{display:inline-block;margin:0 0 0 6px;vertical-align:1px;color:#ecd6bf;overflow:visible}
+.prompts-browser .record-list button span.prompt-used-by{color:#858c90;font-size:10.5px}
+:root[data-theme="light"] .prompts-browser .record-list button span.prompt-badge{color:#5b3d22}

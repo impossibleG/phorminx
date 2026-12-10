@@ -860,6 +860,40 @@ impl UiBridge {
         }
     }
 
+    /// Saves a built-in prompt's shipped text as its newest version.
+    pub fn reset_prompt(&self, id: i64, now_ms: i64) -> Result<(), UiBridgeError> {
+        match self
+            .persistence
+            .prompts()
+            .reset_builtin(id, now_ms)
+            .map_err(prompt_error)?
+        {
+            true => {
+                crate::builtin_prompts::apply_formatting(&self.persistence);
+                Ok(())
+            }
+            false => Err(UiBridgeError::not_found("prompt")),
+        }
+    }
+
+    /// Applies edited built-in formatting texts to the next dictation.
+    pub fn apply_prompt_changes(&self) {
+        crate::builtin_prompts::apply_formatting(&self.persistence);
+    }
+
+    /// Every place each prompt is used, by id; see
+    /// [`crate::builtin_prompts::usages`].
+    pub fn prompt_usage_map(
+        &self,
+        assistant: Option<&phorminx_assistant::AssistantConfig>,
+    ) -> std::collections::HashMap<i64, Vec<String>> {
+        crate::builtin_prompts::usages(
+            &self.persistence,
+            self.settings.formatting.custom_instructions.as_deref(),
+            assistant,
+        )
+    }
+
     pub fn delete_prompt(&self, id: i64) -> Result<(), UiBridgeError> {
         self.persistence
             .prompts()

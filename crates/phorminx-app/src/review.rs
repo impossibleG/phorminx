@@ -194,7 +194,7 @@ pub fn reformat_profile(
     if one_off.len() > MAX_ONE_OFF_INSTRUCTION_BYTES {
         return Err("The one-off instruction is too long.".into());
     }
-    let instruction = base.instruction().unwrap_or_default();
+    let instruction = base.instruction().unwrap_or_default().into_owned();
     Ok(FormatProfile::Custom(format!(
         "{instruction}\n\nFor this text only: {one_off}"
     )))

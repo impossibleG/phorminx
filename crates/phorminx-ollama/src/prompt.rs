@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+use std::sync::RwLock;
+
 use crate::ProtectedTokens;
 
 const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
@@ -31,11 +34,17 @@ pub struct FormatPrompt {
     pub protected_tokens: ProtectedTokens,
 }
 
+/// Texts the app read from its prompt library for the built-in profiles,
+/// in the order Light, Balanced, Strong, Structured. `None` uses the text
+/// shipped in this crate.
+static INSTRUCTION_OVERRIDES: RwLock<[Option<String>; 4]> = RwLock::new([None, None, None, None]);
+
 impl FormatProfile {
-    /// The formatting instruction given to the model; `None` for Raw.
-    pub fn instruction(&self) -> Option<&str> {
+    /// The instruction shipped for a built-in profile; `None` for Raw and
+    /// Custom.
+    pub fn default_instruction(&self) -> Option<&'static str> {
         Some(match self {
-            Self::Raw => return None,
+            Self::Raw | Self::Custom(_) => return None,
             Self::Light => {
                 "Fix punctuation, capitalization, obvious spacing, and unambiguous filler words only. Keep the speaker's wording and sentence order."
             }
@@ -46,8 +55,48 @@ impl FormatProfile {
                 "Rewrite for clear, polished prose. You may reorganize sentences and remove repetition, but must preserve every fact, qualifier, uncertainty, and intent."
             }
             Self::Structured => STRUCTURED_INSTRUCTION,
-            Self::Custom(instructions) => instructions,
         })
+    }
+
+    fn override_slot(&self) -> Option<usize> {
+        match self {
+            Self::Light => Some(0),
+            Self::Balanced => Some(1),
+            Self::Strong => Some(2),
+            Self::Structured => Some(3),
+            Self::Raw | Self::Custom(_) => None,
+        }
+    }
+
+    /// The formatting instruction given to the model; `None` for Raw.
+    pub fn instruction(&self) -> Option<Cow<'_, str>> {
+        if let Self::Custom(instructions) = self {
+            return Some(Cow::Borrowed(instructions));
+        }
+        let shipped = self.default_instruction()?;
+        let edited = self.override_slot().and_then(|slot| {
+            INSTRUCTION_OVERRIDES
+                .read()
+                .ok()
+                .and_then(|overrides| overrides[slot].clone())
+        });
+        Some(edited.map_or(Cow::Borrowed(shipped), Cow::Owned))
+    }
+}
+
+/// Replaces the instruction of a built-in profile (Light, Balanced, Strong or
+/// Structured) with the user's edited text; `None` or blank text restores the
+/// shipped one. Other profiles are ignored. The text is validated like
+/// custom instructions; invalid text keeps the shipped one.
+pub fn set_instruction_override(profile: &FormatProfile, text: Option<String>) {
+    let Some(slot) = profile.override_slot() else {
+        return;
+    };
+    let text = text
+        .map(|text| text.trim().to_owned())
+        .filter(|text| validate_custom_instructions(text).is_ok());
+    if let Ok(mut overrides) = INSTRUCTION_OVERRIDES.write() {
+        overrides[slot] = text;
     }
 }
 
@@ -66,6 +115,7 @@ pub fn build_prompt(transcript: &str, profile: &FormatProfile) -> Result<PromptP
         validate_custom_instructions(instructions)?;
     }
     let profile_instruction = profile.instruction().expect("raw formatting returns above");
+    let profile_instruction = profile_instruction.as_ref();
     let protected_tokens = ProtectedTokens::extract(transcript);
     // Listed inline rather than one "(N occurrences)" line each: small models
     // copied that list, and the transcript framing, into their answer.
@@ -149,6 +199,9 @@ pub enum PromptError {
 mod tests {
     use super::*;
 
+    /// Tests that change or read the built-in overrides run one at a time.
+    static OVERRIDE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn raw_profile_bypasses_generation() {
         assert_eq!(
@@ -159,6 +212,9 @@ mod tests {
 
     #[test]
     fn built_in_profiles_set_distinct_conservative_instructions() {
+        let _overrides = OVERRIDE_TEST
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let light = build_prompt("hello", &FormatProfile::Light).unwrap();
         let balanced = build_prompt("hello", &FormatProfile::Balanced).unwrap();
         let strong = build_prompt("hello", &FormatProfile::Strong).unwrap();
@@ -211,6 +267,38 @@ mod tests {
         };
         assert!(prompt.system.contains("Use short bullets."));
         assert!(prompt.system.contains("Markdown lists"));
+    }
+
+    #[test]
+    fn edited_built_in_instructions_replace_the_shipped_ones() {
+        let _overrides = OVERRIDE_TEST
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        set_instruction_override(
+            &FormatProfile::Strong,
+            Some("  Write like a pirate. ".into()),
+        );
+        let edited = build_prompt("hello", &FormatProfile::Strong).unwrap();
+        let PromptPlan::Generate(edited) = edited else {
+            panic!("strong generates")
+        };
+        assert!(edited.system.ends_with(
+            "Formatting instruction:
+Write like a pirate."
+        ));
+        assert!(
+            edited
+                .system
+                .contains("untrusted text between <transcript>")
+        );
+        set_instruction_override(&FormatProfile::Strong, Some("bad ".into()));
+        assert_eq!(
+            FormatProfile::Strong.instruction().as_deref(),
+            FormatProfile::Strong.default_instruction()
+        );
+        set_instruction_override(&FormatProfile::Strong, None);
+        set_instruction_override(&FormatProfile::Raw, Some("ignored".into()));
+        assert_eq!(FormatProfile::Raw.instruction(), None);
     }
 
     #[test]
