@@ -1,0 +1,19 @@
+/* Messages compose (0.2.10): one visible box. The text column ends before
+   the buttons, so text never runs under them; Dictate sits over Send in the
+   bottom-right corner. Loaded after product.css. */
+main .messaging-compose{display:block;padding:12px 16px 10px;border-top:1px solid #30363b}
+.compose-box{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:stretch;border:1px solid #394046;border-radius:6px;background:#101416;padding:4px 6px 6px 0;transition:border-color .15s,box-shadow .15s}
+.compose-box:focus-within{border-color:#c69767;box-shadow:0 0 0 2px rgba(198,151,103,.14)}
+main .messaging-compose .compose-box textarea{display:block;width:100%;min-width:0;border:0;border-radius:0;outline:0;background:transparent;color:#e8e5dd;padding:9px 0 9px 12px;margin:0;resize:none;overflow-y:hidden;font:13px/1.5 "Segoe UI",Arial,sans-serif;box-shadow:none}
+main .messaging-compose .compose-box textarea:focus-visible{outline:0}
+.compose-box .messaging-compose-buttons{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;width:86px}
+.compose-box .messaging-compose-buttons button{justify-content:center;text-align:center;padding:8px 12px;font-size:11.5px}
+.compose-foot{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
+main .messaging-compose .messaging-compose-hint,.compose-count{flex:none;margin:0;color:#6f767a;font-size:9.5px}
+:root[data-theme="light"] .compose-box{background:#f7f5f0;border-color:#a5a39d}
+:root[data-theme="light"] .compose-box:focus-within{border-color:#815026;box-shadow:0 0 0 2px rgba(129,80,38,.10)}
+:root[data-theme="light"] main .messaging-compose .compose-box textarea{background:transparent;color:#202326}
+:root[data-theme="light"] main .messaging-compose .messaging-compose-hint,:root[data-theme="light"] .compose-count{color:#6f767a}
+/* A thin scrollbar in the theme colours once the text passes six lines. */
+#messaging-text{scrollbar-width:thin;scrollbar-color:#485055 transparent}
+:root[data-theme="light"] #messaging-text{scrollbar-color:#a5a39d transparent}

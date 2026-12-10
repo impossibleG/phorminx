@@ -38,6 +38,8 @@ pub struct UpdateView {
     pub downloaded: bool,
     pub scheduled: bool,
     pub last_successful_check: Option<u64>,
+    /// Why the most recent check failed, until a check succeeds again.
+    pub check_error: Option<String>,
     pub notice: String,
 }
 enum ResultEvent {
@@ -56,6 +58,35 @@ pub struct UpdateCenter {
     notice: String,
     scheduled: bool,
     retry_after: Instant,
+    check_error: Option<String>,
+}
+
+/// The release page for `version` on GitHub, or None for a version string
+/// that is not a plain release number.
+pub fn release_notes_url(version: &str) -> Option<String> {
+    let plain = !version.is_empty()
+        && version.len() <= 32
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    plain.then(|| format!("https://github.com/impossibleG/phorminx/releases/tag/v{version}"))
+}
+
+/// Opens the installed version's release notes in the default browser.
+pub fn open_release_notes() -> Result<(), String> {
+    let url =
+        release_notes_url(updates::current_version()).ok_or("This version has no release page.")?;
+    let mut command = std::process::Command::new("rundll32.exe");
+    command.args(["url.dll,FileProtocolHandler", &url]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Windows could not open the release page.".into())
 }
 
 impl UpdateCenter {
@@ -88,6 +119,7 @@ impl UpdateCenter {
             notice,
             scheduled: false,
             retry_after: Instant::now(),
+            check_error: None,
         }
     }
     pub fn snapshot(&self) -> UpdateView {
@@ -102,6 +134,7 @@ impl UpdateCenter {
             scheduled: self.scheduled,
             last_successful_check: (self.preferences.last_successful_check != 0)
                 .then_some(self.preferences.last_successful_check),
+            check_error: self.check_error.clone(),
             notice: self.notice.clone(),
         }
     }
@@ -263,6 +296,7 @@ impl UpdateCenter {
                                 .highest_sequence
                                 .max(check.highest_sequence);
                             self.preferences.last_successful_check = unix_now();
+                            self.check_error = None;
                             if let Err(error) = self.persist() {
                                 self.release = None;
                                 self.staged = None;
@@ -277,6 +311,7 @@ impl UpdateCenter {
                             self.release = check.release;
                         }
                         ResultEvent::Checked(Err(error)) => {
+                            self.check_error = Some(error.clone());
                             self.notice = error;
                             self.retry_after = Instant::now() + Duration::from_secs(15 * 60);
                             self.next_check = self.retry_after;
@@ -396,6 +431,44 @@ mod qa_tests {
         center.pending = Some(rx);
         // Non-idle prevents any network/installer worker from being started.
         center.poll(false);
+    }
+
+    #[test]
+    fn failed_check_is_reported_until_a_check_succeeds() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut center = UpdateCenter::new(directory.path().to_owned());
+        deliver(&mut center, ResultEvent::Checked(Err("GitHub could not be reached.".into())));
+        let view = center.snapshot();
+        assert_eq!(
+            view.check_error.as_deref(),
+            Some("GitHub could not be reached.")
+        );
+        assert_eq!(view.last_successful_check, None);
+        deliver(
+            &mut center,
+            ResultEvent::Checked(Ok(updates::VerifiedCheck {
+                release: None,
+                highest_sequence: 1,
+            })),
+        );
+        let view = center.snapshot();
+        assert_eq!(view.check_error, None);
+        assert!(view.last_successful_check.is_some());
+    }
+
+    #[test]
+    fn release_notes_url_only_for_plain_versions() {
+        assert_eq!(
+            release_notes_url("0.2.10").as_deref(),
+            Some("https://github.com/impossibleG/phorminx/releases/tag/v0.2.10")
+        );
+        assert_eq!(
+            release_notes_url("1.0.0-beta.2").as_deref(),
+            Some("https://github.com/impossibleG/phorminx/releases/tag/v1.0.0-beta.2")
+        );
+        assert_eq!(release_notes_url(""), None);
+        assert_eq!(release_notes_url("0.2/../x"), None);
+        assert_eq!(release_notes_url("0.2.10?x=1"), None);
     }
 
     #[test]

@@ -310,6 +310,7 @@ fn host_save_preferences(
     recording_mode: String,
     launcher_shortcut: String,
     show_live_text: Option<bool>,
+    direct_shortcut: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
     let theme = match theme.as_str() {
@@ -334,6 +335,10 @@ fn host_save_preferences(
     candidate.appearance.theme = theme;
     candidate.interaction.recording_mode = recording_mode;
     candidate.interaction.launcher_shortcut = launcher_shortcut;
+    // General › Shortcuts owns the direct shortcut now; empty turns it off.
+    candidate.interaction.direct_dictation_shortcut = direct_shortcut
+        .map(|shortcut| shortcut.trim().to_owned())
+        .filter(|shortcut| !shortcut.is_empty());
     if let Some(show_live_text) = show_live_text {
         candidate.interaction.show_live_text = show_live_text;
     }
@@ -1115,6 +1120,7 @@ fn host_update_action(kind: String, enabled: Option<bool>, app: tauri::AppHandle
         }
         "daily-checks" => updates.set_daily_checks(enabled.ok_or("Choose on or off.")?)?,
         "automatic-install" => updates.set_automatic_install(enabled.ok_or("Choose on or off.")?)?,
+        "release-notes" => crate::update_center::open_release_notes()?,
         _ => return Err("Unknown update action.".into()),
     }
     Ok(updates.snapshot())

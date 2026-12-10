@@ -8,6 +8,7 @@ let appRefreshInFlight = false;
 let lastHostRoute = null;
 let knownActions = [];
 let pendingSetupAction = null;
+// False, or the id of the shortcut field waiting for keys.
 let capturingShortcut = false;
 let preferencesDirty = false;
 let dictationDirty = false;
@@ -103,34 +104,33 @@ function showSettingsTab(tab) {
       .then((text) => { if (!dictationDirty) node('custom-instructions').value = text || ''; })
       .catch((error) => {
         customInstructionsLoaded = false;
-        node('dictation-result').textContent = String(error);
+        SettingsSaveBars.failed('dictation', error);
       });
   }
 }
 
 function renderUpdates(view) {
+  const status = SettingsLayoutLogic.updateStatus(view);
+  node('update-status').dataset.state = status.state;
   node('update-installed').textContent = view.installedVersion;
+  node('update-available').textContent = status.title;
+  node('update-last-check').textContent = status.detail;
   node('update-daily').checked = view.dailyChecks;
   node('update-automatic').checked = view.automaticInstall;
   node('update-automatic').disabled = !view.configured || view.scheduled;
   node('setup-auto-updates').checked = view.automaticInstall;
   node('setup-auto-updates').disabled = !view.configured || view.scheduled;
-  node('update-available').textContent = view.availableVersion
-    ? `Version ${view.availableVersion} is available${view.downloaded ? ' and verified' : ''}.`
-    : 'No newer verified release is ready.';
-  node('update-last-check').textContent = view.lastSuccessfulCheck
-    ? `Last successful check: ${new Date(view.lastSuccessfulCheck * 1000).toLocaleString()}`
-    : 'Not checked yet.';
   node('update-check').disabled = !view.configured || view.busy || view.scheduled;
   node('update-download').hidden = !view.availableVersion || view.downloaded;
   node('update-download').disabled = view.busy || view.scheduled;
-  node('update-install').hidden = !view.downloaded;
+  node('update-install').hidden = !view.downloaded || view.scheduled;
   node('update-install').disabled = view.busy || view.scheduled;
   node('update-restart').hidden = !view.downloaded;
   node('update-restart').disabled = view.busy;
-  node('update-notice').textContent = view.configured
-    ? view.notice
-    : 'This development build has no production release-signing key. Signed updates will be enabled in a public release.';
+  node('update-notes').textContent = `What’s new in ${view.installedVersion}`;
+  // The panel already says what the notice would; keep it for the rest.
+  const notice = view.configured ? view.notice : '';
+  node('update-notice').textContent = notice && !/^(No newer signed|Version .* is available|Checking signed|Verified update ready)/.test(notice) ? notice : '';
   node('setup-update-note').textContent = view.configured
     ? (view.automaticInstall ? 'Automatic updates are on.' : 'Automatic updates are off. You can turn them on later in Settings.')
     : 'Signed updates are unavailable in this development build.';
@@ -167,16 +167,19 @@ async function refreshInputDevices() {
     }
     select.replaceChildren(...options);
     select.value = selected;
-  } catch (error) { node('dictation-result').textContent = String(error); }
+  } catch (error) { SettingsSaveBars.failed('dictation', error); }
 }
+
+const CAPTURE_BUTTONS = {'launcher-shortcut': 'capture-shortcut', 'direct-shortcut': 'capture-direct-shortcut'};
 
 async function endShortcutCapture() {
   if (!capturingShortcut) return;
+  const field = capturingShortcut;
   capturingShortcut = false;
-  node('capture-shortcut').textContent = 'Capture keys';
-  node('launcher-shortcut').readOnly = false;
+  node(CAPTURE_BUTTONS[field]).textContent = 'Press keys';
+  node(field).readOnly = false;
   try { await hostInvoke('plugin:phorminx-host|host_action', {kind: 'end-shortcut-capture'}); }
-  catch (error) { node('preferences-result').textContent = String(error); }
+  catch (error) { SettingsSaveBars.failed('preferences', error); }
 }
 
 function shortcutKey(event) {
@@ -974,6 +977,7 @@ function renderApp(view, runtimeStatus, notice) {
   renderModels(view, notice);
   if (!preferencesDirty) {
     node('launcher-shortcut').value = view.settings.launcherShortcut;
+    node('direct-shortcut').value = view.settings.directShortcut || '';
     node('app-theme').value = view.settings.theme;
     node('recording-mode').value = view.settings.recordingMode;
     node('show-live-text').checked = view.settings.showLiveText !== false;
@@ -1009,7 +1013,6 @@ function renderApp(view, runtimeStatus, notice) {
   if (!privacyDirty) {
     node('history-retention').value = view.settings.historyRetention;
     node('launch-at-login').checked = view.settings.launchAtLogin;
-    node('direct-shortcut').value = view.settings.directShortcut || '';
   }
   document.documentElement.dataset.theme = view.settings.theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
@@ -1303,53 +1306,73 @@ node('delete-action').addEventListener('click', async () => {
 node('preferences-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (capturingShortcut) await endShortcutCapture();
-  node('preferences-result').textContent = 'Saving…';
+  SettingsSaveBars.saving('preferences');
   try {
     await hostInvoke('plugin:phorminx-host|host_save_preferences', {
       theme: node('app-theme').value,
       recordingMode: node('recording-mode').value,
       launcherShortcut: node('launcher-shortcut').value.trim(),
       showLiveText: node('show-live-text').checked,
+      directShortcut: node('direct-shortcut').value.trim() || null,
     });
     preferencesDirty = false;
-    node('preferences-result').textContent = 'Saved.';
+    SettingsSaveBars.saved('preferences');
+    remindUnsavedModels();
     await refreshApp();
-  } catch (error) { node('preferences-result').textContent = String(error); }
+  } catch (error) { SettingsSaveBars.failed('preferences', error); }
 });
+// Each tab's save bar names the fields changed since the last save.
+for (const [form, key] of [['preferences-form', 'preferences'], ['dictation-form', 'dictation'], ['privacy-form', 'privacy'], ['meetings-form', 'meetings']]) {
+  const changed = (event) => { if (event.target.matches('input, select, textarea')) SettingsSaveBars.changed(key, event.target); };
+  node(form).addEventListener('input', changed);
+  node(form).addEventListener('change', changed);
+}
 node('preferences-form').addEventListener('input', () => { preferencesDirty = true; });
 node('preferences-form').addEventListener('change', () => { preferencesDirty = true; });
 node('dictation-form').addEventListener('input', () => { dictationDirty = true; });
 node('dictation-form').addEventListener('change', () => { dictationDirty = true; updateFormattingHint(); });
 node('privacy-form').addEventListener('input', () => { privacyDirty = true; });
 node('privacy-form').addEventListener('change', () => { privacyDirty = true; });
+
+// Saving another tab never saves Models. When Models still has unsaved
+// changes, say so briefly instead of leaving them behind silently.
+function remindUnsavedModels() {
+  if (!modelsDirty) return;
+  SettingsToast.show('Models has unsaved changes. Save them in the Models tab.', {label: 'Open Models', run: () => showSettingsTab('models')});
+}
 // Dictation and Settings › Models share one save: the fields live on both
 // tabs, and the backend takes them together.
-function saveDictationSettings(whisper = null) {
+// Saving the Dictation tab sends the Models fields as they were last saved,
+// so unsaved Models changes stay unsaved (the toast says where they are).
+function saveDictationSettings(whisper = null, {keepSavedModels = false} = {}) {
+  const saved = keepSavedModels && appView ? appView.settings : null;
   return hostInvoke('plugin:phorminx-host|host_save_dictation_settings', {
-    mode: node('recognition-mode').value,
-    backend: node('accurate-backend').value,
+    mode: saved ? saved.recognitionMode : node('recognition-mode').value,
+    backend: saved ? saved.accurateBackend : node('accurate-backend').value,
     microphone: node('dictation-microphone').value || null,
-    language: node('recognition-language').value.trim(),
+    language: saved ? saved.language : node('recognition-language').value.trim(),
     minimumRms: node('minimum-rms').value,
     strength: node('formatting-strength').value,
-    model: node('formatting-model').value || null,
-    lifecycle: node('model-residency').value,
+    model: saved ? saved.formattingModel || null : node('formatting-model').value || null,
+    lifecycle: saved ? saved.modelResidency : node('model-residency').value,
     customInstructions: node('custom-instructions').value.trim() || null,
     passes: Number(node('formatting-passes').value),
     whisper,
   });
 }
 
-function saveMeetingPrefs() {
+// Like the Dictation tab, the Meetings tab keeps the Models fields as saved.
+function saveMeetingPrefs({keepSavedModels = false} = {}) {
+  const saved = keepSavedModels && appView ? appView.settings.meetings : null;
   const assistant = node('meeting-assistant').value;
   return hostInvoke('host_save_meeting_settings', {
-    liveSpeech: node('meeting-live-speech').value,
+    liveSpeech: saved ? saved.liveSpeech : node('meeting-live-speech').value,
     finalTranscript: node('meeting-final-transcript').checked,
-    finalModel: node('meeting-final-model').value,
+    finalModel: saved ? saved.finalModel : node('meeting-final-model').value,
     fixUnclearWords: node('meeting-fix-words').checked,
-    cleanupModel: node('meeting-cleanup-model').value.trim(),
+    cleanupModel: saved ? saved.cleanupModel : node('meeting-cleanup-model').value.trim(),
     keepRecording: node('meeting-keep-recording').value,
-    assistant: assistant.startsWith('link:') ? assistant.slice(5) : '',
+    assistant: saved ? saved.assistant : (assistant.startsWith('link:') ? assistant.slice(5) : ''),
     commentaryIntervalSecs: Number(node('meeting-commentary-interval').value) || 30,
     downloadFormat: node('meeting-download-format').value,
   });
@@ -1370,13 +1393,14 @@ for (const id of ['dictation-speech', 'meeting-live-speech', 'meeting-final-mode
 
 node('dictation-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  node('dictation-result').textContent = 'Saving…';
+  SettingsSaveBars.saving('dictation');
   try {
-    await saveDictationSettings();
+    await saveDictationSettings(null, {keepSavedModels: modelsDirty});
     dictationDirty = false;
-    node('dictation-result').textContent = 'Saved.';
+    SettingsSaveBars.saved('dictation');
+    remindUnsavedModels();
     await refreshApp();
-  } catch (error) { node('dictation-result').textContent = String(error); }
+  } catch (error) { SettingsSaveBars.failed('dictation', error); }
 });
 
 for (const id of ['models-form', 'meetings-form']) {
@@ -1418,50 +1442,67 @@ node('models-save').addEventListener('click', async () => {
 });
 
 node('meetings-save').addEventListener('click', async () => {
-  const result = node('meetings-result');
-  result.textContent = 'Saving…';
+  SettingsSaveBars.saving('meetings');
   try {
     if (typeof saveMeetingDevices === 'function') await saveMeetingDevices({onlyIfChanged: true});
-    await saveMeetingPrefs();
+    await saveMeetingPrefs({keepSavedModels: modelsDirty});
     if (typeof saveMeetingTranslation === 'function') await saveMeetingTranslation({onlyIfChanged: true});
     if (providerDirty) await saveProviderSettings();
     meetingsDirty = false;
-    result.textContent = 'Saved.';
+    SettingsSaveBars.saved('meetings');
+    remindUnsavedModels();
     await refreshApp();
-  } catch (error) { result.textContent = String(error?.message || error); }
+  } catch (error) { SettingsSaveBars.failed('meetings', error); }
 });
 node('privacy-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  node('privacy-result').textContent = 'Saving…';
+  SettingsSaveBars.saving('privacy');
   try {
+    // Search's model and the direct shortcut belong to other tabs; send them as saved.
     await hostInvoke('plugin:phorminx-host|host_save_privacy_settings', {
       retention: node('history-retention').value,
-      embeddingModel: node('embedding-model').value.trim() || null,
+      embeddingModel: appView?.settings.embeddingModel || null,
       launchAtLogin: node('launch-at-login').checked,
-      directShortcut: node('direct-shortcut').value.trim() || null,
+      directShortcut: appView?.settings.directShortcut || null,
     });
     privacyDirty = false;
-    node('privacy-result').textContent = 'Saved.';
+    SettingsSaveBars.saved('privacy');
+    remindUnsavedModels();
     await refreshApp();
-  } catch (error) { node('privacy-result').textContent = String(error); }
+  } catch (error) { SettingsSaveBars.failed('privacy', error); }
 });
-node('capture-shortcut').addEventListener('click', async () => {
-  if (capturingShortcut) { await endShortcutCapture(); return; }
+async function beginShortcutCapture(field) {
+  if (capturingShortcut) {
+    const same = capturingShortcut === field;
+    await endShortcutCapture();
+    if (same) return;
+  }
   try {
     await hostInvoke('plugin:phorminx-host|host_action', {kind: 'begin-shortcut-capture'});
-    capturingShortcut = true;
+    capturingShortcut = field;
     preferencesDirty = true;
-    node('capture-shortcut').textContent = 'Cancel capture';
-    node('launcher-shortcut').readOnly = true;
-    node('preferences-result').textContent = 'Press the new shortcut. Esc cancels.';
-  } catch (error) { node('preferences-result').textContent = String(error); }
-});
+    node(CAPTURE_BUTTONS[field]).textContent = 'Cancel';
+    node(field).readOnly = true;
+    SettingsSaveBars.note('preferences', 'Press the new shortcut. Esc cancels, Backspace turns it off.');
+  } catch (error) { SettingsSaveBars.failed('preferences', error); }
+}
+node('capture-shortcut').addEventListener('click', () => void beginShortcutCapture('launcher-shortcut'));
+node('capture-direct-shortcut').addEventListener('click', () => void beginShortcutCapture('direct-shortcut'));
 document.addEventListener('keydown', (event) => {
   if (!capturingShortcut) return;
   event.preventDefault();
   event.stopPropagation();
+  const field = capturingShortcut;
   if (event.key === 'Escape') {
-    if (appView) node('launcher-shortcut').value = appView.settings.launcherShortcut;
+    if (appView) node(field).value = (field === 'direct-shortcut' ? appView.settings.directShortcut : appView.settings.launcherShortcut) || '';
+    void endShortcutCapture();
+    SettingsSaveBars.note('preferences', 'Shortcut unchanged.');
+    return;
+  }
+  // Only the direct shortcut can be off; the launcher always needs a key.
+  if (field === 'direct-shortcut' && (event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.altKey) {
+    node(field).value = '';
+    SettingsSaveBars.changed('preferences', 'Dictate directly');
     void endShortcutCapture();
     return;
   }
@@ -1473,10 +1514,11 @@ document.addEventListener('keydown', (event) => {
   if (event.shiftKey) parts.push('Shift');
   if (event.metaKey) parts.push('Win');
   parts.push(key);
-  node('launcher-shortcut').value = parts.join('+');
-  node('preferences-result').textContent = 'Shortcut captured. Save preferences to apply it.';
+  node(field).value = parts.join('+');
+  SettingsSaveBars.changed('preferences', field === 'direct-shortcut' ? 'Dictate directly' : 'Open Phorminx');
   void endShortcutCapture();
 }, true);
+node('update-notes').addEventListener('click', () => void updateAction('release-notes'));
 
 if (hostInvoke) { void refreshApp(); setInterval(() => { void refreshApp(); }, 4000); }
 else node('status').textContent = 'Open this page inside Phorminx.';

@@ -19,6 +19,8 @@
   <link rel="stylesheet" href="meetings.css">
   <link rel="stylesheet" href="lists.css">
   <script src="lists.js" defer></script>
+  <link rel="stylesheet" href="settings-layout.css">
+  <link rel="stylesheet" href="messages-compose.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
   <script src="meeting-items.js" defer></script>
@@ -30,11 +32,13 @@
   <script src="instruction-field.js" defer></script>
   <script src="prompt-picker.js" defer></script>
   <script src="action-wizard.js" defer></script>
+  <script src="settings-layout.js" defer></script>
   <script src="product.js" defer></script>
   <script src="prompts.js" defer></script>
   <script src="investigation-model.js" defer></script>
   <script src="investigations.js" defer></script>
   <script src="messages.js" defer></script>
+  <script src="messages-compose.js" defer></script>
   <script src="reinstall.js" defer></script>
   <script src="app-stop.js" defer></script>
   <script src="keep-awake.js" defer></script>
@@ -249,8 +253,12 @@
             <form id="preferences-form" class="preferences-form">
               <div class="setting-card"><small>APPEARANCE</small><h2>Theme</h2><select id="app-theme" aria-label="Theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
               <div class="setting-card"><small>INPUT</small><h2>Recording</h2><select id="recording-mode" aria-label="Recording mode"><option value="toggle">Toggle</option><option value="hold">Hold</option></select><label class="check-row"><input id="show-live-text" type="checkbox" checked>Show live text while dictating</label></div>
-              <div class="setting-card"><small>SHORTCUT</small><h2>Open Phorminx</h2><input id="launcher-shortcut" aria-label="Launcher shortcut" autocomplete="off"><button id="capture-shortcut" type="button">Capture keys</button></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save preferences</button><span id="preferences-result" role="status"></span></div>
+              <div class="setting-card shortcuts-card"><small>SHORTCUTS</small><h2>Keys</h2>
+                <div class="shortcut-field"><label for="launcher-shortcut">Open Phorminx</label><div class="shortcut-row"><input id="launcher-shortcut" autocomplete="off" spellcheck="false"><button id="capture-shortcut" type="button">Press keys</button></div></div>
+                <hr class="card-rule">
+                <div class="shortcut-field"><label for="direct-shortcut">Dictate directly</label><div class="shortcut-row"><input id="direct-shortcut" autocomplete="off" spellcheck="false" placeholder="Off"><button id="capture-direct-shortcut" type="button">Press keys</button></div><p class="setting-hint shortcut-hint">Hold this key to dictate immediately, without the launcher. Leave empty to turn it off.</p></div>
+              </div>
+              <div class="save-bar" data-save-bar="preferences"><span class="save-state"><i aria-hidden="true"></i><span id="preferences-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save preferences</button></div>
             </form>
           </div>
           <div id="settings-dictation" class="settings-panel" hidden>
@@ -261,16 +269,17 @@
               <div class="setting-card"><small>CUSTOM</small><label class="stack-label" for="custom-instructions">Instructions for Custom formatting</label><textarea id="custom-instructions" rows="7" data-prompt-picker data-prompt-default="format.balanced" data-prompt-place="Dictation"></textarea></div>
               <div class="setting-card per-app-card"><small>PER-APP RULES</small><div class="per-app-row"><p id="per-app-summary">Use different formatting, language or insertion in one app, or block dictation there.</p><button id="per-app-open" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="per-app-panel">Per-app rules</button></div></div>
               <div class="moved-note"><strong>Moved to Settings › Models</strong><div class="moved-chips"><span>Mode · now one speech list</span><span>Compute backend · now "Runs on"</span><span>Language</span><span>Local model · now "Dictation formatting"</span><span>Model residency · now "Memory use"</span></div></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save dictation</button><span id="dictation-result" role="status"></span></div>
+              <div class="save-bar" data-save-bar="dictation"><span class="save-state"><i aria-hidden="true"></i><span id="dictation-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save dictation</button></div>
             </form>
           </div>
           <div id="settings-meetings" class="settings-panel" hidden>
             <p class="settings-intro">How meetings behave. Which models they use is chosen in <button type="button" class="link-button" data-settings-jump="models">Settings › Models</button>.</p>
             <div id="meetings-form" class="preferences-form">
               <div class="setting-card"><small>AUDIO</small><div class="setting-form"><label>Computer sound<select id="output-device"><option value="">Windows default</option></select></label><label>Microphone<select id="input-device"><option value="">Windows default</option></select></label><label>Lock in live text after<select id="live-text-lock-in"><option value="3">3 seconds</option><option value="5" selected>5 seconds (default)</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label></div></div>
-              <div class="setting-card"><small>AFTER THE MEETING · NEW</small><div class="setting-form"><label class="check-row"><input id="meeting-final-transcript" type="checkbox">Make a final transcript</label><p class="setting-hint tight">Runs the whole recording again with the most accurate model when the meeting ends</p><label class="check-row"><input id="meeting-fix-words" type="checkbox">Fix unclear words</label><p class="setting-hint tight">A local model corrects garbled words. It never adds or removes sentences.</p><label>Keep the recording<select id="meeting-keep-recording"><option value="after-final">Delete once the final transcript is done</option><option value="thirty-days">Keep for 30 days</option><option value="until-deleted">Keep until I delete it</option></select></label></div></div>
+              <div class="setting-card"><small>AFTER THE MEETING</small><div class="setting-form"><label class="check-row"><input id="meeting-final-transcript" type="checkbox">Make a final transcript</label><p class="setting-hint tight">Runs the whole recording again with the most accurate model when the meeting ends</p><label class="check-row"><input id="meeting-fix-words" type="checkbox">Fix unclear words</label><p class="setting-hint tight">A local model corrects garbled words. It never adds or removes sentences.</p><label>Keep the recording<select id="meeting-keep-recording"><option value="after-final">Delete once the final transcript is done</option><option value="thirty-days">Keep for 30 days</option><option value="until-deleted">Keep until I delete it</option></select></label></div></div>
               <div class="setting-card"><small>TRANSLATION</small><div class="setting-form"><label>Translate into<select id="translation-language"><option value="">Off</option></select></label></div><p id="translation-notice" class="setting-hint"></p><small class="card-sub">SAVING</small><div class="setting-form"><label>Download format<select id="meeting-download-format"><option value="markdown">Markdown (.md)</option><option value="text">Plain text (.txt)</option></select></label></div></div>
-              <div class="setting-card wide assistant-card"><div class="provider-fields"><small>ASSISTANT</small><label class="stack-label" for="provider-preset">Default instructions for every meeting</label><textarea id="provider-preset" rows="4" data-prompt-picker data-prompt-default="meeting.instructions" data-prompt-place="Meetings"></textarea></div><div class="assistant-side setting-form"><label>Commentary every<select id="meeting-commentary-interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label><button class="primary" type="button" id="meetings-save">Save meetings</button><span id="meetings-result" role="status"></span></div></div>
+              <div class="setting-card wide assistant-card"><small>ASSISTANT</small><div class="assistant-field provider-fields"><label for="provider-preset">Default instructions for every meeting</label><textarea id="provider-preset" rows="4" data-prompt-picker data-prompt-default="meeting.instructions" data-prompt-place="Meetings"></textarea></div><div class="assistant-field"><label for="meeting-commentary-interval">Commentary every</label><select id="meeting-commentary-interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select><p class="assistant-hint">How often the assistant adds a comment while the meeting runs.</p></div></div>
+              <div class="save-bar" data-save-bar="meetings"><span class="save-state"><i aria-hidden="true"></i><span id="meetings-result" role="status">All changes saved.</span></span><button class="primary" type="button" id="meetings-save">Save meetings</button></div>
             </div>
           </div>
           <div id="settings-models" class="settings-panel" hidden>
@@ -284,18 +293,26 @@
           </div>
           <div id="settings-privacy" class="settings-panel" hidden>
             <form id="privacy-form" class="preferences-form">
-              <div class="setting-card"><small>HISTORY</small><h2>Retention</h2><select id="history-retention"><option value="disabled">Off</option><option value="one-day">One day</option><option value="seven-days">Seven days</option><option value="thirty-days">Thirty days</option><option value="indefinite">Until deleted</option></select></div>
-              <div class="setting-card"><small>STARTUP &amp; INPUT</small><h2>Behavior</h2><label class="check-row"><input id="launch-at-login" type="checkbox">Launch at login</label><label>Direct dictation shortcut<input id="direct-shortcut" placeholder="Optional"></label></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save privacy &amp; search</button><span id="privacy-result" role="status"></span></div>
+              <div class="setting-card split-card"><div class="split-about"><small>HISTORY</small><h2>Retention</h2><p>How long dictations stay in History and in search. Older ones are removed.</p></div><div class="split-control"><label for="history-retention">Keep dictations for</label><select id="history-retention"><option value="disabled">Off</option><option value="one-day">One day</option><option value="seven-days">Seven days</option><option value="thirty-days">Thirty days</option><option value="indefinite">Until deleted</option></select></div></div>
+              <div class="setting-card split-card"><div class="split-about"><small>STARTUP &amp; INPUT</small><h2>Behavior</h2><p>What Phorminx does when Windows starts.</p></div><div class="split-control"><label class="check-row"><input id="launch-at-login" type="checkbox">Launch at login</label><p class="setting-hint check-hint">Starts Phorminx in the background when you sign in to Windows, so the shortcuts work right away.</p><div class="labelled-rule"><span>SHORTCUTS</span></div><div class="moved-here"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h1M7 7h1M10 7h2M5 9.5h6"/></svg><span>The direct dictation shortcut moved to General › Shortcuts.</span><button type="button" class="link-button" data-settings-jump="general">Open General →</button></div></div></div>
+              <div class="save-bar" data-save-bar="privacy"><span class="save-state"><i aria-hidden="true"></i><span id="privacy-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save privacy &amp; search</button></div>
             </form>
           </div>
           <div id="settings-updates" class="settings-panel" hidden>
-            <div class="updates-grid">
-              <section class="setting-card"><small>INSTALLED</small><h2>Phorminx <span id="update-installed">…</span></h2><p id="update-available">Checking release status…</p><p id="update-last-check"></p></section>
-              <section class="setting-card"><small>DELIVERY</small><h2>Stay current</h2><label class="check-row"><input id="update-daily" type="checkbox">Check GitHub Releases daily</label><label class="check-row"><input id="update-automatic" type="checkbox">Download automatically; install on restart or after 30 idle minutes</label><p>Updates never interrupt an active dictation or meeting.</p></section>
-            </div>
-            <div class="update-actions"><button id="update-check" type="button">Check now</button><button id="update-download" type="button">Download verified update</button><button id="update-restart" type="button" class="primary">Restart to update</button><button id="update-install" type="button">Install after closing</button></div>
-            <p id="update-notice" role="status"></p>
+            <section id="update-status" class="update-status" data-state="checking" aria-labelledby="update-version">
+              <div class="update-status-main">
+                <div class="update-bigdot" aria-hidden="true"><i></i></div>
+                <div class="update-summary"><div id="update-version" class="update-version">Phorminx <b id="update-installed">…</b></div><div id="update-available" class="update-state" role="status">Checking release status…</div><div id="update-last-check" class="update-when"></div></div>
+                <div class="update-actions"><div class="update-buttons"><button id="update-check" type="button">Check now</button><button id="update-download" type="button">Download verified update</button><button id="update-install" type="button">Install after closing</button><button id="update-restart" type="button" class="primary">Restart to update</button></div><button id="update-notes" type="button" class="link-button">What’s new</button></div>
+              </div>
+              <div class="update-delivery">
+                <div class="update-delivery-head"><small>DELIVERY</small><span>applies immediately</span></div>
+                <label class="switch-row"><input id="update-daily" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span>Check GitHub Releases daily</label>
+                <label class="switch-row"><input id="update-automatic" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span>Download automatically; install on restart or after 30 idle minutes</label>
+                <p class="update-foot">Updates never interrupt an active dictation or meeting.</p>
+              </div>
+            </section>
+            <p id="update-notice" class="update-notice" role="status"></p>
           </div>
         </section>
         <section id="investigations" class="page" hidden>
@@ -417,7 +434,7 @@
                 <div class="messaging-thread-body">
                   <div class="messaging-thread-main">
                     <div id="messaging-log" class="messaging-log scroll-content" role="log" aria-live="polite"></div>
-                    <form id="messaging-compose" class="messaging-compose"><textarea id="messaging-text" rows="2" maxlength="4000" placeholder="Message"></textarea><div class="messaging-compose-buttons"><button id="messaging-dictate" type="button" title="Speak, then review before it is sent">Dictate</button><button type="submit" class="primary">Send</button></div><small class="messaging-compose-hint">Enter sends · Shift+Enter new line</small></form>
+                    <form id="messaging-compose" class="messaging-compose"><div class="compose-box"><textarea id="messaging-text" rows="2" maxlength="4000" placeholder="Message" aria-label="Message"></textarea><div class="messaging-compose-buttons"><button id="messaging-dictate" type="button" title="Speak, then review before it is sent">Dictate</button><button type="submit" class="primary">Send</button></div></div><div class="compose-foot"><small class="messaging-compose-hint">Enter sends · Shift+Enter new line</small><small id="messaging-count" class="compose-count" aria-live="off">0 / 4000</small></div></form>
                   </div>
                   <aside id="messaging-details" class="messaging-details" aria-label="Contact details" hidden>
                     <div class="messaging-details-head"><small>CONTACT</small><button id="messaging-details-close" type="button" class="messaging-icon" title="Close" aria-label="Close details">×</button></div>
