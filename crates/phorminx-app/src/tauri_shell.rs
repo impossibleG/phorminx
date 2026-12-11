@@ -311,8 +311,15 @@ fn host_save_preferences(
     launcher_shortcut: String,
     show_live_text: Option<bool>,
     direct_shortcut: Option<String>,
+    home_layout: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
+    let home_layout = match home_layout.as_deref() {
+        None => None,
+        Some(value) => Some(
+            crate::settings::HomeLayout::parse(value).ok_or("Choose a supported Home layout.")?,
+        ),
+    };
     let theme = match theme.as_str() {
         "system" => AppearancePreference::System,
         "light" => AppearancePreference::Light,
@@ -333,6 +340,9 @@ fn host_save_preferences(
         .map_err(|error| error.to_string())?;
     let mut candidate = bridge.settings().clone();
     candidate.appearance.theme = theme;
+    if let Some(home_layout) = home_layout {
+        candidate.appearance.home = home_layout;
+    }
     candidate.interaction.recording_mode = recording_mode;
     candidate.interaction.launcher_shortcut = launcher_shortcut;
     // General › Shortcuts owns the direct shortcut now; empty turns it off.
@@ -1657,6 +1667,7 @@ fn run_shell(
             crate::tauri_meetings::meeting_theme,
             crate::tauri_meetings::ai_link_setup,
             crate::tauri_meeting_plans::meeting_plans,
+            crate::tauri_home::host_home_snapshot,
             crate::tauri_meeting_plans::meeting_plan,
             crate::tauri_meeting_plans::meeting_plan_save,
             crate::tauri_meeting_plans::meeting_plan_delete,

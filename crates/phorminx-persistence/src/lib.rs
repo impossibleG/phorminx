@@ -4,6 +4,8 @@
 //! without augmenting them with database paths, dictated content, or window titles.
 
 mod history;
+mod home;
+pub use home::{ActionUse, HomeCapture, HomeCounts, HomeIncoming, HomeMeeting, HomeRepository};
 mod investigation;
 pub use investigation::{
     EdgeStatus, ImageReference, InvestigationEdgeRecord, InvestigationItemKind,
@@ -239,6 +241,10 @@ impl Persistence {
 
     pub fn feedback(&self) -> FeedbackRepository<'_> {
         FeedbackRepository::new(&self.connection)
+    }
+
+    pub fn home(&self) -> HomeRepository<'_> {
+        HomeRepository::new(&self.connection)
     }
 
     pub fn prompts(&self) -> PromptRepository<'_> {

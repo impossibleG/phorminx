@@ -201,24 +201,8 @@ function dateLabel(timestamp) {
 }
 
 function renderHome(view, runtimeStatus = 'checking') {
-  node('runtime-state').textContent = runtimeStatus.charAt(0).toUpperCase() + runtimeStatus.slice(1);
-  node('shortcut-display').textContent = view.settings.launcherShortcut;
-  const systems = document.createDocumentFragment();
-  for (const system of view.systems) {
-    const row = makeElement('div', 'system-row');
-    row.dataset.state = system.state;
-    row.append(makeElement('span', 'system-name', system.name), makeElement('span', 'system-message', system.message));
-    systems.append(row);
-  }
-  node('systems').replaceChildren(systems);
-  const recent = document.createDocumentFragment();
-  for (const item of view.history.slice(0, 4)) {
-    const row = makeElement('div', 'recent-row');
-    row.append(makeElement('time', '', dateLabel(item.createdAtMs)), makeElement('span', '', item.preview));
-    recent.append(row);
-  }
-  if (!view.history.length) recent.append(makeElement('p', 'empty-state', view.historyEnabled ? 'No dictations yet.' : 'History is off.'));
-  node('recent-history').replaceChildren(recent);
+  // Home's three layouts live in home.js (Settings › General › Appearance).
+  window.PhorminxHome?.render(view, runtimeStatus);
 }
 
 // "Today, 14:32", "Yesterday, 18:20" or "Dec 8, 10:31".
@@ -654,13 +638,7 @@ function renderSetup(view) {
       if (item.running) {
         try { await hostInvoke('plugin:phorminx-host|host_cancel_setup_action', {id: item.id}); await refreshSetup(); }
         catch (error) { node('setup-summary').textContent = String(error); }
-      } else if (item.consent.length) {
-        pendingSetupAction = item.id;
-        node('setup-consent-title').textContent = item.title;
-        node('setup-consent-details').replaceChildren(...item.consent.map((line) => makeElement('p', '', line)));
-        node('setup-consent').returnValue = '';
-        node('setup-consent').showModal();
-      } else void startSetupAction(item.id, false);
+      } else requestSetupAction(item);
     });
     row.append(description, button);
     fragment.append(row);
@@ -811,9 +789,22 @@ async function refreshProvider() {
   } catch (error) { node('models-result').textContent = String(error); }
 }
 
+// Starts a setup action, asking for consent first when it needs it. Setup &
+// repair and Home's "Install" use this.
+function requestSetupAction(item) {
+  if (item.consent.length) {
+    pendingSetupAction = item.id;
+    node('setup-consent-title').textContent = item.title;
+    node('setup-consent-details').replaceChildren(...item.consent.map((line) => makeElement('p', '', line)));
+    node('setup-consent').returnValue = '';
+    node('setup-consent').showModal();
+  } else void startSetupAction(item.id, false);
+}
+
 async function startSetupAction(id, consentConfirmed) {
   try {
     await hostInvoke('plugin:phorminx-host|host_start_setup_action', {id, consentConfirmed});
+    void window.PhorminxHome?.refresh();
     await refreshSetup();
   } catch (error) { node('setup-summary').textContent = String(error); }
 }
@@ -983,6 +974,7 @@ function renderApp(view, runtimeStatus, notice) {
     node('launcher-shortcut').value = view.settings.launcherShortcut;
     node('direct-shortcut').value = view.settings.directShortcut || '';
     node('app-theme').value = view.settings.theme;
+    node('home-layout').value = view.settings.homeLayout || 'launchpad';
     node('recording-mode').value = view.settings.recordingMode;
     node('show-live-text').checked = view.settings.showLiveText !== false;
   }
@@ -1032,7 +1024,9 @@ async function refreshApp() {
       hostInvoke('plugin:phorminx-host|host_app_snapshot'),
     ]);
     renderApp(view, host.runtimeStatus, host.notice);
-    node('status').textContent = host.notice || `${host.runtimeStatus} · Local`;
+    // Plain words, never a raw state like "needsattention".
+    const statusWord = window.PhorminxHome ? window.PhorminxHome.statusWord(host.runtimeStatus, view) : host.runtimeStatus;
+    node('status').textContent = host.notice || `${statusWord} · Local`;
     if (host.route !== lastHostRoute) {
       const target = host.route.startsWith('settings') ? 'settings' : host.route === 'meetings' ? 'live' : host.route;
       showRoute(node(target) || target === 'settings' || target === 'profiles' ? target : 'home', false);
@@ -1323,6 +1317,7 @@ node('preferences-form').addEventListener('submit', async (event) => {
       launcherShortcut: node('launcher-shortcut').value.trim(),
       showLiveText: node('show-live-text').checked,
       directShortcut: node('direct-shortcut').value.trim() || null,
+      homeLayout: node('home-layout').value,
     });
     preferencesDirty = false;
     SettingsSaveBars.saved('preferences');

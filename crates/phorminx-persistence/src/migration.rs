@@ -104,7 +104,7 @@ const RECOVERY_TOMBSTONES_SCHEMA: &str =
     "CREATE TABLE IF NOT EXISTS recovery_tombstones (session TEXT PRIMARY KEY);";
 
 /// Applied, in order, on every open that finds the schema out of date.
-const IDEMPOTENT_SCHEMAS: [&str; 12] = [
+const IDEMPOTENT_SCHEMAS: [&str; 13] = [
     RECOVERY_SCHEMA,
     RECOVERY_TOMBSTONES_SCHEMA,
     crate::library::SCHEMA,
@@ -117,6 +117,7 @@ const IDEMPOTENT_SCHEMAS: [&str; 12] = [
     crate::feedback::SCHEMA,
     crate::meeting_plan::SCHEMA,
     crate::meeting_final::SCHEMA,
+    crate::home::SCHEMA,
 ];
 
 /// Brings the database up to the current schema.

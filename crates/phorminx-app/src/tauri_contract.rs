@@ -232,6 +232,8 @@ pub struct AppSettingsView {
     pub show_live_text: bool,
     pub direct_shortcut: Option<String>,
     pub theme: String,
+    /// `launchpad`, `instrument` or `timeline`.
+    pub home_layout: &'static str,
     pub history_retention: String,
     pub launch_at_login: bool,
     pub embedding_model: Option<String>,
@@ -384,6 +386,7 @@ impl From<&UiSnapshot> for AppView {
                 show_live_text: settings.interaction.show_live_text,
                 direct_shortcut: settings.interaction.direct_dictation_shortcut.clone(),
                 theme: format!("{:?}", settings.appearance.theme).to_lowercase(),
+                home_layout: settings.appearance.home.key(),
                 history_retention: match settings.privacy.history_retention {
                     crate::settings::HistoryRetention::Disabled => "disabled",
                     crate::settings::HistoryRetention::OneDay => "one-day",

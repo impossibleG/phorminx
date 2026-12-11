@@ -52,6 +52,8 @@ mod tauri_integrations;
 #[cfg(feature = "tauri-shell")]
 pub mod tauri_investigations;
 #[cfg(feature = "tauri-shell")]
+mod tauri_home;
+#[cfg(feature = "tauri-shell")]
 mod tauri_keep_awake;
 #[cfg(feature = "tauri-shell")]
 mod tauri_launcher;

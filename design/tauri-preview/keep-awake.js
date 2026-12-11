@@ -46,7 +46,10 @@
   }
 
   function renderTimer() {
-    node('keep-awake-timer').textContent = view.active ? `Awake for ${formatDuration(elapsed())}` : '';
+    // A timed session (from Home's "Turn on for 1 h") ends by itself.
+    if (view.active && view.endsAtMs && Date.now() >= view.endsAtMs) { void refresh(); return; }
+    const until = view.endsAtMs ? ` · until ${new Date(view.endsAtMs).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : '';
+    node('keep-awake-timer').textContent = view.active ? `Awake for ${formatDuration(elapsed())}${until}` : '';
   }
 
   function renderTotals() {

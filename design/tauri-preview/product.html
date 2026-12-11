@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="lists.css">
   <script src="lists.js" defer></script>
   <link rel="stylesheet" href="settings-layout.css">
+  <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="messages-compose.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
@@ -33,6 +34,7 @@
   <script src="prompt-picker.js" defer></script>
   <script src="action-wizard.js" defer></script>
   <script src="settings-layout.js" defer></script>
+  <script src="home.js" defer></script>
   <script src="product.js" defer></script>
   <script src="prompts.js" defer></script>
   <script src="investigation-model.js" defer></script>
@@ -73,13 +75,9 @@
         <button type="button" id="app-stop" class="app-stop" title="Stop Phorminx" aria-label="Stop Phorminx" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-stop-panel"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
       </nav>
       <main>
-        <section id="home" class="page">
-          <div class="page-head"><div><small>THE INSTRUMENT</small><h1 id="home-title">Ready when you are.</h1></div><button id="test-dictation" type="button" class="primary">Test dictation</button></div>
-          <div class="home-grid">
-            <section class="hero-block"><small>DICTATION</small><div id="runtime-state" class="big-state">Checking</div><div id="shortcut-display" class="shortcut-display">Ctrl Alt Space</div></section>
-            <section class="systems-block"><small>LOCAL SYSTEMS</small><div id="systems"></div></section>
-          </div>
-          <section class="recent"><div class="section-head"><small>RECENTLY HELD</small><button type="button" data-route="history">View history</button></div><div id="recent-history"></div></section>
+        <section id="home" class="page" data-home="launchpad">
+          <div class="page-head"><div><small id="home-kicker">THE INSTRUMENT</small><h1 id="home-title">What do you want to start?</h1></div><button id="test-dictation" type="button" class="primary">Test dictation</button></div>
+          <div id="home-body" class="home-body"></div>
         </section>
         <section id="history" class="page" hidden>
           <div class="page-head"><div><small>LIBRARY</small><h1>History</h1></div></div>
@@ -251,7 +249,7 @@
           <div class="meeting-tabs settings-tabs" role="tablist" aria-label="Settings"><button class="active" type="button" role="tab" aria-selected="true" aria-controls="settings-general" data-settings-tab="general">General</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-dictation" data-settings-tab="dictation">Dictation</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-meetings" data-settings-tab="meetings">Meetings</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-models" data-settings-tab="models">Models</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-privacy" data-settings-tab="privacy">Privacy &amp; search</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-updates" data-settings-tab="updates">Updates</button></div>
           <div id="settings-general" class="settings-panel">
             <form id="preferences-form" class="preferences-form">
-              <div class="setting-card"><small>APPEARANCE</small><h2>Theme</h2><select id="app-theme" aria-label="Theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+              <div class="setting-card appearance-card"><small>APPEARANCE</small><h2>Theme</h2><select id="app-theme" aria-label="Theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="home-layout-field"><label for="home-layout">Home</label><select id="home-layout"><option value="launchpad">Launchpad</option><option value="instrument">Instrument panel</option><option value="timeline">Today timeline</option></select></div></div>
               <div class="setting-card"><small>INPUT</small><h2>Recording</h2><select id="recording-mode" aria-label="Recording mode"><option value="toggle">Toggle</option><option value="hold">Hold</option></select><label class="check-row"><input id="show-live-text" type="checkbox" checked>Show live text while dictating</label></div>
               <div class="setting-card shortcuts-card"><small>SHORTCUTS</small><h2>Keys</h2>
                 <div class="shortcut-field"><label for="launcher-shortcut">Open Phorminx</label><div class="shortcut-row"><input id="launcher-shortcut" autocomplete="off" spellcheck="false"><button id="capture-shortcut" type="button">Press keys</button></div></div>

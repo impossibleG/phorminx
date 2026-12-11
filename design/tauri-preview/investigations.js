@@ -1444,6 +1444,15 @@
 
   // ---------- lifecycle ----------
 
+  // Home opens an investigation from its tiles and timeline.
+  window.PhorminxInvestigations = {
+    async open(id) {
+      if (typeof showRoute === 'function') showRoute('investigations');
+      if (!state.overview?.investigations.some((item) => item.id === id)) await refresh();
+      openInvestigation(id);
+    },
+  };
+
   document.addEventListener('phorminx:route', (event) => {
     state.route = event.detail;
     if (visible()) {

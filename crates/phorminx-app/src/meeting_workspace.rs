@@ -2652,7 +2652,11 @@ impl Host {
                 self.view.delivery_busy = false;
                 self.view.notice = match result {
                     Ok(()) => {
-                        self.last_delivery = None;
+                        // Home's "Most used action" counts runs; only the
+                        // action's id and the time are kept, never the text.
+                        if let Some(attempt) = self.last_delivery.take() {
+                            let _ = self.db.home().record_action_run(&attempt.action.id, now_ms());
+                        }
                         "Note delivered.".into()
                     }
                     Err(message) => message,

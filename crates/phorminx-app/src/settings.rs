@@ -522,6 +522,37 @@ pub struct StartupSettings {
 pub struct AppearanceSettings {
     #[serde(deserialize_with = "lenient")]
     pub theme: AppearancePreference,
+    /// Which Home layout opens. Settings saved before it existed get Launchpad.
+    #[serde(deserialize_with = "lenient")]
+    pub home: HomeLayout,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomeLayout {
+    #[default]
+    Launchpad,
+    Instrument,
+    Timeline,
+}
+
+impl HomeLayout {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Launchpad => "launchpad",
+            Self::Instrument => "instrument",
+            Self::Timeline => "timeline",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "launchpad" => Some(Self::Launchpad),
+            "instrument" => Some(Self::Instrument),
+            "timeline" => Some(Self::Timeline),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -1520,6 +1551,31 @@ language = "pt-BR"
             let decoded: Settings = toml::from_str(&encoded).unwrap();
             assert_eq!(decoded.appearance.theme, preference);
         }
+    }
+
+    #[test]
+    fn home_layout_defaults_to_launchpad_and_round_trips() {
+        // Settings saved before the Home choice existed open Launchpad.
+        let old: Settings = toml::from_str("schema_version = 7
+[appearance]
+theme = \"dark\"
+").unwrap();
+        assert_eq!(old.appearance.home, HomeLayout::Launchpad);
+        assert_eq!(old.appearance.theme, AppearancePreference::Dark);
+        // An unknown value from a newer build falls back instead of failing.
+        let unknown: Settings = toml::from_str("schema_version = 7
+[appearance]
+home = \"mosaic\"
+").unwrap();
+        assert_eq!(unknown.appearance.home, HomeLayout::Launchpad);
+        for layout in [HomeLayout::Launchpad, HomeLayout::Instrument, HomeLayout::Timeline] {
+            let mut settings = Settings::default();
+            settings.appearance.home = layout;
+            let decoded: Settings = toml::from_str(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+            assert_eq!(decoded.appearance.home, layout);
+            assert_eq!(HomeLayout::parse(layout.key()), Some(layout));
+        }
+        assert_eq!(HomeLayout::parse("grid"), None);
     }
 
     #[test]
