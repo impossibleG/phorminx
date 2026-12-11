@@ -8,7 +8,7 @@
 :root[data-theme="light"] .side p,:root[data-theme="light"] .system-row .system-message,:root[data-theme="light"] .recent-row time,:root[data-theme="light"] .setting-card p{color:#555b60}
 :root[data-theme="light"] .page-head,:root[data-theme="light"] .system-row,:root[data-theme="light"] .section-head,:root[data-theme="light"] .recent-row,:root[data-theme="light"] .meeting-tabs{border-color:#b9b7b0}
 :root[data-theme="light"] .shortcut-display,:root[data-theme="light"] .record-list,:root[data-theme="light"] .session-list,:root[data-theme="light"] .pane,:root[data-theme="light"] .saved-detail,:root[data-theme="light"] .record-detail{background:#f7f5f0;color:#202326}
-:root[data-theme="light"] .history-layout,:root[data-theme="light"] .live-grid,:root[data-theme="light"] .saved-grid,:root[data-theme="light"] .single-list{background:#b9b7b0;border-color:#b9b7b0}
+:root[data-theme="light"] .history-layout,:root[data-theme="light"] .live-grid,:root[data-theme="light"] .saved-grid{background:#b9b7b0;border-color:#b9b7b0}:root[data-theme="light"] .single-list{border-color:#b9b7b0}
 :root[data-theme="light"] .line,:root[data-theme="light"] .pane h2,:root[data-theme="light"] .pane-head,:root[data-theme="light"] .record-list button,:root[data-theme="light"] .record-list .record-row,:root[data-theme="light"] .session-list button{border-color:#b9b7b0}
 :root[data-theme="light"] button:not(.side button),:root[data-theme="light"] input,:root[data-theme="light"] select{background:#f7f5f0;color:#202326;border-color:#a5a39d}
 :root[data-theme="light"] .meeting-tabs button,:root[data-theme="light"] .section-head button{background:transparent;border-color:transparent}
