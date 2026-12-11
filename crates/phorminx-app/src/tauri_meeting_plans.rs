@@ -295,7 +295,9 @@ pub(crate) async fn meeting_plan_add_document(
 
 /// The plan's context plus everything gathered for it, condensed.
 fn digest(service: &InvestigationService, id: i64) -> Result<(PlanContext, String), String> {
-    let context = PlanContext::from(plan(service, id)?);
+    let mut context = PlanContext::from(plan(service, id)?);
+    context.instructions =
+        crate::prompts::resolve_with(&*service.db()?, &context.instructions).text;
     let (cards, chat) = match context.investigation_id {
         Some(investigation) => match service.detail(investigation, None)? {
             Some(detail) => (
@@ -320,19 +322,23 @@ fn digest(service: &InvestigationService, id: i64) -> Result<(PlanContext, Strin
     Ok((context, digest))
 }
 
+/// Asks the assistant with the built-in prompt `key` (its latest text from
+/// the library), wrapped by `rules` with what code always adds.
 async fn complete(
     state: &InvestigationTauriState,
     id: i64,
-    instructions: &'static str,
+    key: &'static str,
+    rules: fn(&str) -> String,
 ) -> Result<(PlanContext, String), String> {
     let service = state.service()?.clone();
     let assistant = state.assistant()?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (context, digest) = digest(&service, id)?;
+        let instructions = rules(&crate::builtin_prompts::text(&*service.db()?, key));
         let reply = assistant.complete(&[
             ChatMessage {
                 role: ChatRole::System,
-                content: instructions.into(),
+                content: instructions,
             },
             ChatMessage {
                 role: ChatRole::User,
@@ -352,7 +358,13 @@ pub(crate) async fn meeting_plan_briefing(
     state: State<'_, InvestigationTauriState>,
     meeting: State<'_, MeetingTauriState>,
 ) -> Result<String, String> {
-    let (_, briefing) = complete(&state, id, meeting_prep::BRIEFING_PROMPT).await?;
+    let (_, briefing) = complete(
+        &state,
+        id,
+        crate::builtin_prompts::MEETING_BRIEFING,
+        meeting_prep::briefing_instructions,
+    )
+    .await?;
     if briefing.is_empty() {
         return Err("The assistant returned an empty briefing.".into());
     }
@@ -376,7 +388,13 @@ pub(crate) async fn meeting_plan_suggest_items(
     id: i64,
     state: State<'_, InvestigationTauriState>,
 ) -> Result<Vec<String>, String> {
-    let (context, reply) = complete(&state, id, meeting_prep::SUGGEST_ITEMS_PROMPT).await?;
+    let (context, reply) = complete(
+        &state,
+        id,
+        crate::builtin_prompts::MEETING_SUGGEST_ITEMS,
+        meeting_prep::suggest_items_instructions,
+    )
+    .await?;
     let items = meeting_prep::parse_suggested_items(&reply, &context.items);
     if items.is_empty() {
         return Err("The assistant had no new items to suggest.".into());

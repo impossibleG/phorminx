@@ -60,7 +60,7 @@ CREATE TABLE app_profiles (
 );
 "#;
 
-const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 8] = [
+const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 9] = [
     (
         "audio_finalization_duration_ms",
         "ALTER TABLE dictation_history ADD COLUMN audio_finalization_duration_ms INTEGER",
@@ -93,6 +93,10 @@ const ADDITIVE_HISTORY_COLUMNS: [(&str, &str); 8] = [
         "auto_stopped",
         "ALTER TABLE dictation_history ADD COLUMN auto_stopped INTEGER CHECK (auto_stopped IN (0, 1))",
     ),
+    (
+        "formatting_style",
+        "ALTER TABLE dictation_history ADD COLUMN formatting_style TEXT",
+    ),
 ];
 
 const RECOVERY_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS interrupted_dictation (session TEXT PRIMARY KEY, updated_at_ms INTEGER NOT NULL, protected_text BLOB NOT NULL); INSERT OR IGNORE INTO persistence_settings(key,value) VALUES ('recovery_epoch','0');";
@@ -100,7 +104,7 @@ const RECOVERY_TOMBSTONES_SCHEMA: &str =
     "CREATE TABLE IF NOT EXISTS recovery_tombstones (session TEXT PRIMARY KEY);";
 
 /// Applied, in order, on every open that finds the schema out of date.
-const IDEMPOTENT_SCHEMAS: [&str; 11] = [
+const IDEMPOTENT_SCHEMAS: [&str; 13] = [
     RECOVERY_SCHEMA,
     RECOVERY_TOMBSTONES_SCHEMA,
     crate::library::SCHEMA,
@@ -112,6 +116,8 @@ const IDEMPOTENT_SCHEMAS: [&str; 11] = [
     crate::messaging::SCHEMA,
     crate::feedback::SCHEMA,
     crate::meeting_plan::SCHEMA,
+    crate::meeting_final::SCHEMA,
+    crate::home::SCHEMA,
 ];
 
 /// Brings the database up to the current schema.
@@ -153,6 +159,17 @@ pub(crate) fn apply(connection: &Connection) -> Result<()> {
     for schema in IDEMPOTENT_SCHEMAS {
         transaction.execute_batch(schema)?;
     }
+    for (name, statement) in crate::prompt::ADDITIVE_COLUMNS {
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('prompts') WHERE name = ?1)",
+            [name],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            transaction.execute_batch(statement)?;
+        }
+    }
+    transaction.execute_batch(crate::prompt::BUILTIN_INDEX)?;
     if current == TRANSITIONAL_ADDITIVE_VERSION {
         // Pre-release builds briefly labeled the same nullable extension as
         // schema 2. Normalize only that known shape so the previous binary can
@@ -205,6 +222,11 @@ fn schema_fingerprint() -> String {
     for schema in IDEMPOTENT_SCHEMAS {
         feed(schema);
     }
+    for (name, statement) in crate::prompt::ADDITIVE_COLUMNS {
+        feed(name);
+        feed(statement);
+    }
+    feed(crate::prompt::BUILTIN_INDEX);
     format!("{hash:016x}")
 }
 

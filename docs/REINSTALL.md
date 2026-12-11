@@ -1,6 +1,6 @@
 # Reinstall Phorminx
 
-"Reinstall Phorminx" (bottom of the sidebar, or the **Repair Phorminx** Start
+"Reinstall Phorminx" (a card at the bottom of Setup & repair, or the **Repair Phorminx** Start
 menu shortcut, which runs `phorminx-app.exe --reinstall`) puts a fresh copy of
 the current signed release in place and resets app state. Use it when
 something is broken and the individual repairs did not help.

@@ -4,6 +4,8 @@
 //! without augmenting them with database paths, dictated content, or window titles.
 
 mod history;
+mod home;
+pub use home::{ActionUse, HomeCapture, HomeCounts, HomeIncoming, HomeMeeting, HomeRepository};
 mod investigation;
 pub use investigation::{
     EdgeStatus, ImageReference, InvestigationEdgeRecord, InvestigationItemKind,
@@ -18,11 +20,15 @@ pub use library::{
     EmbeddedPassage, LibraryIndexStats, LibraryPassage, LibraryRepository, LibrarySearchHit,
 };
 mod meeting;
+mod meeting_final;
+pub use meeting_final::{
+    FinalSegmentRecord, FinalTranscriptState, MeetingFinalRepository, MeetingRecordingRecord,
+};
 mod meeting_memory;
 mod meeting_plan;
 pub use meeting_plan::{
-    MAX_PLAN_ITEM_CHARS, MAX_PLAN_ITEMS, MAX_PLAN_TEXT_BYTES, MAX_PLAN_TITLE_CHARS, MeetingPlanDraft,
-    MeetingPlanItem, MeetingPlanRecord, MeetingPlanRepository,
+    MAX_PLAN_ITEM_CHARS, MAX_PLAN_ITEMS, MAX_PLAN_TEXT_BYTES, MAX_PLAN_TITLE_CHARS,
+    MeetingPlanDraft, MeetingPlanItem, MeetingPlanRecord, MeetingPlanRepository,
 };
 mod messaging;
 pub use meeting_memory::{MeetingMemoryPassage, MeetingMemoryRepository, MeetingTitleSource};
@@ -36,9 +42,9 @@ pub use meeting::{
     MeetingMessageRecord, MeetingMessageStatus, MeetingQuestionContext, MeetingRecord,
     MeetingRepository, MeetingSegmentRecord,
 };
+mod feedback;
 mod profile;
 mod prompt;
-mod feedback;
 pub use prompt::{
     MAX_PROMPT_BODY_CHARS, MAX_PROMPT_NAME_CHARS, Prompt, PromptDraft, PromptRepository,
     PromptVersion,
@@ -139,6 +145,10 @@ impl Persistence {
             tx.execute("DELETE FROM meeting_source_segments", [])?;
             tx.execute("DELETE FROM meeting_capture_modes", [])?;
             tx.execute("DELETE FROM meeting_segments", [])?;
+            // The final transcript and the kept audio go with the transcripts;
+            // the app deletes recording folders no row refers to.
+            tx.execute("DELETE FROM meeting_final_segments", [])?;
+            tx.execute("DELETE FROM meeting_recordings", [])?;
             tx.execute(
                 "UPDATE meeting_sessions SET next_sequence=0,committed_sample=0",
                 [],
@@ -197,6 +207,10 @@ impl Persistence {
         MeetingRepository::new(&self.connection)
     }
 
+    pub fn meeting_final(&self) -> MeetingFinalRepository<'_> {
+        MeetingFinalRepository::new(&self.connection)
+    }
+
     pub fn meeting_memory(&self) -> MeetingMemoryRepository<'_> {
         MeetingMemoryRepository::new(&self.connection)
     }
@@ -227,6 +241,10 @@ impl Persistence {
 
     pub fn feedback(&self) -> FeedbackRepository<'_> {
         FeedbackRepository::new(&self.connection)
+    }
+
+    pub fn home(&self) -> HomeRepository<'_> {
+        HomeRepository::new(&self.connection)
     }
 
     pub fn prompts(&self) -> PromptRepository<'_> {

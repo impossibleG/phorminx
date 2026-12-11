@@ -60,6 +60,8 @@ struct HostState {
     library: Mutex<Option<LibrarySearchWorker>>,
     library_generation: AtomicU64,
     route: Mutex<UiRoute>,
+    /// A Whisper model the Models page is installing without selecting it.
+    install_only: Mutex<Option<AccurateModelVariant>>,
     status: Mutex<UiRuntimeStatus>,
     notice: Mutex<String>,
     review: Mutex<ReviewPanel>,
@@ -308,8 +310,16 @@ fn host_save_preferences(
     recording_mode: String,
     launcher_shortcut: String,
     show_live_text: Option<bool>,
+    direct_shortcut: Option<String>,
+    home_layout: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
+    let home_layout = match home_layout.as_deref() {
+        None => None,
+        Some(value) => Some(
+            crate::settings::HomeLayout::parse(value).ok_or("Choose a supported Home layout.")?,
+        ),
+    };
     let theme = match theme.as_str() {
         "system" => AppearancePreference::System,
         "light" => AppearancePreference::Light,
@@ -330,8 +340,15 @@ fn host_save_preferences(
         .map_err(|error| error.to_string())?;
     let mut candidate = bridge.settings().clone();
     candidate.appearance.theme = theme;
+    if let Some(home_layout) = home_layout {
+        candidate.appearance.home = home_layout;
+    }
     candidate.interaction.recording_mode = recording_mode;
     candidate.interaction.launcher_shortcut = launcher_shortcut;
+    // General › Shortcuts owns the direct shortcut now; empty turns it off.
+    candidate.interaction.direct_dictation_shortcut = direct_shortcut
+        .map(|shortcut| shortcut.trim().to_owned())
+        .filter(|shortcut| !shortcut.is_empty());
     if let Some(show_live_text) = show_live_text {
         candidate.interaction.show_live_text = show_live_text;
     }
@@ -378,6 +395,7 @@ fn host_save_dictation_settings(
     lifecycle: String,
     custom_instructions: Option<String>,
     passes: Option<u8>,
+    whisper: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<(), String> {
     let mode = match mode.as_str() {
@@ -416,6 +434,24 @@ fn host_save_dictation_settings(
         .settings()
         .clone();
     candidate.recognition.mode = mode;
+    // Settings › Models › Dictation: an installed pinned Whisper model. The
+    // bridge verifies the file before saving.
+    if let Some(id) = whisper.filter(|id| !id.is_empty()) {
+        let variant = AccurateModelVariant::from_manifest_id(&id)
+            .ok_or("Choose a supported Whisper model.")?;
+        let spec = crate::model::model_for_variant(variant).map_err(|error| error.to_string())?;
+        let path = std::path::PathBuf::from("models").join(&spec.file_name);
+        if !state.store.resolve_model_path(&path).is_file() {
+            return Err(format!(
+                "{} is not installed. Install it on the Models page first.",
+                spec.file_name
+            ));
+        }
+        if candidate.recognition.accurate_model != variant {
+            candidate.recognition.model_path = path;
+            candidate.recognition.accurate_model = variant;
+        }
+    }
     candidate.recognition.accurate_backend = backend;
     candidate.recognition.microphone = match microphone.filter(|name| !name.trim().is_empty()) {
         Some(name) => {
@@ -494,6 +530,76 @@ fn host_save_privacy_settings(
     candidate.search.embedding_model = embedding_model;
     candidate.startup.launch_at_login = launch_at_login;
     candidate.interaction.direct_dictation_shortcut = direct_shortcut;
+    state.execute(UiCommand::SaveSettings(candidate))
+}
+
+/// Settings › Models and Settings › Meetings: the live transcript's speech
+/// model and what happens after Finish.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+fn host_save_meeting_settings(
+    live_speech: String,
+    final_transcript: bool,
+    final_model: String,
+    fix_unclear_words: bool,
+    cleanup_model: String,
+    keep_recording: String,
+    assistant: Option<String>,
+    commentary_interval_secs: Option<u32>,
+    download_format: Option<String>,
+    state: State<'_, HostState>,
+) -> Result<(), String> {
+    let pinned = crate::model::pinned_models().map_err(|error| error.to_string())?;
+    let known = |id: &str| pinned.iter().any(|spec| spec.id == id);
+    if !(live_speech.is_empty() || live_speech == "instant" || known(&live_speech)) {
+        return Err("Choose a supported speech model for meetings.".into());
+    }
+    if !known(&final_model) {
+        return Err("Choose a supported speech model for the final transcript.".into());
+    }
+    let keep_recording = match keep_recording.as_str() {
+        "after-final" => crate::settings::RecordingRetention::AfterFinal,
+        "thirty-days" => crate::settings::RecordingRetention::ThirtyDays,
+        "until-deleted" => crate::settings::RecordingRetention::UntilDeleted,
+        _ => return Err("Choose how long to keep meeting recordings.".into()),
+    };
+    if let Some(assistant) = &assistant
+        && !matches!(assistant.as_str(), "" | "claude" | "codex" | "connected")
+    {
+        return Err("Choose who answers in meetings.".into());
+    }
+    if let Some(seconds) = commentary_interval_secs
+        && !(10..=120).contains(&seconds)
+    {
+        return Err("Choose how often commentary runs, from 10 to 120 seconds.".into());
+    }
+    if let Some(format) = &download_format
+        && !matches!(format.as_str(), "markdown" | "text")
+    {
+        return Err("Choose Markdown or Plain text as the download format.".into());
+    }
+    let mut candidate = state
+        .bridge
+        .lock()
+        .map_err(|_| "Settings are unavailable.")?
+        .settings()
+        .clone();
+    let meetings = &mut candidate.meetings;
+    meetings.live_speech = live_speech;
+    meetings.final_transcript = final_transcript;
+    meetings.final_model = final_model;
+    meetings.fix_unclear_words = fix_unclear_words;
+    meetings.cleanup_model = cleanup_model.trim().to_owned();
+    meetings.keep_recording = keep_recording;
+    if let Some(assistant) = assistant {
+        meetings.assistant = assistant;
+    }
+    if let Some(seconds) = commentary_interval_secs {
+        meetings.commentary_interval_secs = seconds;
+    }
+    if let Some(format) = download_format {
+        meetings.download_format = format;
+    }
     state.execute(UiCommand::SaveSettings(candidate))
 }
 
@@ -800,6 +906,15 @@ async fn models_registry(state: State<'_, HostState>) -> Result<Vec<crate::model
         .map_err(|_| "The model list could not be read.".to_owned())
 }
 
+/// Removes a model no feature uses (the Models page's Remove).
+#[tauri::command]
+async fn models_remove(family: String, name: String, state: State<'_, HostState>) -> Result<String, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::model_registry::remove(&store, &family, &name))
+        .await
+        .map_err(|_| "The model could not be removed.".to_owned())?
+}
+
 /// Installs an Ollama model by exact name; `expected` is the kind needed.
 #[tauri::command]
 fn models_pull(name: String, expected: Option<String>) -> Result<crate::model_registry::PullView, String> {
@@ -945,6 +1060,17 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) -> bool {
         .is_some_and(|host| host.events.send(ProductShellEvent::QuitRequested).is_ok())
 }
 
+/// The sidebar's Stop button: quits Phorminx the same way the tray's Quit does.
+/// The page asks "Are you sure?" first and warns when a meeting is recording.
+#[tauri::command]
+fn host_quit(app: tauri::AppHandle) -> Result<(), String> {
+    if request_quit(&app) {
+        Ok(())
+    } else {
+        Err("Phorminx could not stop. Quit it from its tray icon instead.".into())
+    }
+}
+
 /// Restart Phorminx the way saving settings does.
 pub(crate) fn request_settings_restart(app: &tauri::AppHandle) {
     if let Some(host) = app.try_state::<HostState>() {
@@ -1004,6 +1130,7 @@ fn host_update_action(kind: String, enabled: Option<bool>, app: tauri::AppHandle
         }
         "daily-checks" => updates.set_daily_checks(enabled.ok_or("Choose on or off.")?)?,
         "automatic-install" => updates.set_automatic_install(enabled.ok_or("Choose on or off.")?)?,
+        "release-notes" => crate::update_center::open_release_notes()?,
         _ => return Err("Unknown update action.".into()),
     }
     Ok(updates.snapshot())
@@ -1068,17 +1195,45 @@ fn host_select_whisper_model(
 ) -> Result<(), String> {
     let variant = AccurateModelVariant::from_manifest_id(&manifest_id)
         .ok_or("Choose a supported Whisper model.")?;
+    if let Ok(mut pending) = state.install_only.lock() {
+        *pending = None;
+    }
     state
         .events
         .send(ProductShellEvent::ChangeWhisperModel(variant))
         .map_err(|_| "The model manager is unavailable.".into())
 }
 
+/// Settings › Models chooses Instant (select) or the Models page only
+/// installs it (no select).
 #[tauri::command(async)]
-fn host_install_vosk(state: State<'_, HostState>) -> Result<(), String> {
+fn host_install_vosk(select: Option<bool>, state: State<'_, HostState>) -> Result<(), String> {
     state
         .events
-        .send(ProductShellEvent::InstallVerifiedVoskAssets)
+        .send(if select.unwrap_or(true) {
+            ProductShellEvent::InstallVerifiedVoskAssets
+        } else {
+            ProductShellEvent::InstallVoskOnly
+        })
+        .map_err(|_| "The model manager is unavailable.".into())
+}
+
+/// The Models page: download and verify a Whisper model without changing
+/// what dictation uses.
+#[tauri::command(async)]
+fn host_install_whisper_model(
+    manifest_id: String,
+    state: State<'_, HostState>,
+) -> Result<(), String> {
+    let variant = AccurateModelVariant::from_manifest_id(&manifest_id)
+        .ok_or("Choose a supported Whisper model.")?;
+    *state
+        .install_only
+        .lock()
+        .map_err(|_| "The model manager is unavailable.")? = Some(variant);
+    state
+        .events
+        .send(ProductShellEvent::ChangeWhisperModel(variant))
         .map_err(|_| "The model manager is unavailable.".into())
 }
 
@@ -1426,6 +1581,19 @@ fn run_shell(
     events: Sender<ProductShellEvent>,
     ready: SyncSender<Result<(), String>>,
 ) -> Result<(), String> {
+    // Built-in prompts join the library, and prompt fields that still hold
+    // free text point at prompts, before anything reads them.
+    if let Some(directory) = store.path().parent()
+        && let Ok(persistence) = phorminx_persistence::Persistence::open(&database_path)
+        && let Err(error) = crate::builtin_prompts::prepare(
+            &store,
+            &persistence,
+            &phorminx_assistant::ConfigStore::new(directory.join("assistant.json")),
+            now_ms(),
+        )
+    {
+        eprintln!("event=prompt_prepare_failed error={error}");
+    }
     let bridge =
         UiBridge::open(store.clone(), &database_path).map_err(|error| error.to_string())?;
     // Starts the engine only; Tor stays off until the user enables messaging.
@@ -1455,6 +1623,7 @@ fn run_shell(
         library: Mutex::new(library),
         library_generation: AtomicU64::new(0),
         route: Mutex::new(initial_route),
+        install_only: Mutex::new(None),
         status: Mutex::new(initial_status),
         notice: Mutex::new(String::new()),
         review: Mutex::new(ReviewPanel::default()),
@@ -1496,7 +1665,9 @@ fn run_shell(
             crate::tauri_meetings::meeting_save_translation,
             crate::tauri_meetings::meeting_save_devices,
             crate::tauri_meetings::meeting_theme,
+            crate::tauri_meetings::ai_link_setup,
             crate::tauri_meeting_plans::meeting_plans,
+            crate::tauri_home::host_home_snapshot,
             crate::tauri_meeting_plans::meeting_plan,
             crate::tauri_meeting_plans::meeting_plan_save,
             crate::tauri_meeting_plans::meeting_plan_delete,
@@ -1541,10 +1712,12 @@ fn run_shell(
             host_library_search,
             host_library_update,
             host_select_route,
+            host_quit,
             host_save_preferences,
             host_custom_instructions,
             host_save_dictation_settings,
             host_save_privacy_settings,
+            host_save_meeting_settings,
             host_save_lexicon,
             host_delete_lexicon,
             host_profile_detail,
@@ -1574,6 +1747,8 @@ fn run_shell(
             host_action,
             host_select_whisper_model,
             host_install_vosk,
+            host_install_whisper_model,
+            models_remove,
             feedback_snapshot,
             feedback_update,
             feedback_action,
@@ -1593,6 +1768,7 @@ fn run_shell(
             prompt_save,
             prompt_restore,
             prompt_usages,
+            prompt_reset,
             prompt_delete,
             prompt_open,
             prompt_take_focus,
@@ -1832,6 +2008,15 @@ fn control_loop(
             ProductShellControl::ModelDownloadProgress(percent) => {
                 host.notice(&format!("Model download: {percent}%"))
             }
+            ProductShellControl::ModelDownloaded { variant, .. }
+                if host
+                    .install_only
+                    .lock()
+                    .map(|mut pending| pending.take() == Some(variant))
+                    .unwrap_or(false) =>
+            {
+                host.notice("Model downloaded and verified.");
+            }
             ProductShellControl::ModelDownloaded { path, variant } => {
                 let candidate = host.bridge.lock().ok().map(|bridge| {
                     let mut candidate = bridge.settings().clone();
@@ -1851,6 +2036,7 @@ fn control_loop(
             }
             ProductShellControl::ModelDownloadFailed => host.notice("Model download failed."),
             ProductShellControl::VoskInstallFailed(_) => host.notice("Vosk installation failed."),
+            ProductShellControl::VoskInstalled => host.notice("Vosk is installed and verified."),
             ProductShellControl::ActivationBlocked(_) => {
                 host.notice("That action is unavailable right now.")
             }
@@ -1904,6 +2090,13 @@ fn control_loop(
     }
 }
 
+/// Shows the main window on Meetings (the companion's "Open in Phorminx").
+pub(crate) fn focus_meetings(app: &tauri::AppHandle) {
+    if let Some(host) = app.try_state::<HostState>() {
+        focus_route(app, &host, UiRoute::Meetings);
+    }
+}
+
 fn focus_route(app: &tauri::AppHandle, host: &HostState, route: UiRoute) {
     if let Ok(mut current) = host.route.lock() {
         *current = route;
@@ -1923,6 +2116,20 @@ struct PromptView {
     body: String,
     version: i64,
     updated_at_ms: i64,
+    /// Set for a prompt Phorminx ships with.
+    builtin_key: Option<String>,
+    /// A built-in whose text differs from the shipped one.
+    builtin_edited: bool,
+    /// Every place the prompt is used.
+    used_by: Vec<String>,
+}
+
+/// The meeting and Action configuration, for "Used by".
+fn assistant_config(state: &HostState) -> Option<phorminx_assistant::AssistantConfig> {
+    let directory = state.store.path().parent()?;
+    phorminx_assistant::ConfigStore::new(directory.join("assistant.json"))
+        .load()
+        .ok()
 }
 
 #[derive(Serialize)]
@@ -1944,21 +2151,23 @@ fn now_ms() -> i64 {
 
 #[tauri::command(async)]
 fn prompts_list(state: State<'_, HostState>) -> Result<Vec<PromptView>, String> {
-    let prompts = state
-        .bridge
-        .lock()
-        .map_err(|_| "Prompts are unavailable.")?
-        .prompts()
-        .map_err(|error| error.to_string())?;
+    let assistant = assistant_config(&state);
+    let mut bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
+    bridge.reload_settings().map_err(|error| error.to_string())?;
+    let prompts = bridge.prompts().map_err(|error| error.to_string())?;
+    let mut usages = bridge.prompt_usage_map(assistant.as_ref());
     Ok(prompts
         .into_iter()
         .map(|prompt| PromptView {
+            builtin_edited: prompt.builtin_edited(),
+            used_by: usages.remove(&prompt.id).unwrap_or_default(),
             id: prompt.id,
             name: prompt.name,
             tags: prompt.tags,
             body: prompt.body,
             version: prompt.version,
             updated_at_ms: prompt.updated_at_ms,
+            builtin_key: prompt.builtin_key,
         })
         .collect())
 }
@@ -1990,16 +2199,16 @@ fn prompt_save(
     body: String,
     state: State<'_, HostState>,
 ) -> Result<i64, String> {
-    state
-        .bridge
-        .lock()
-        .map_err(|_| "Prompts are unavailable.")?
+    let bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
+    let saved = bridge
         .save_prompt(
             id,
             &phorminx_persistence::PromptDraft { name, tags, body },
             now_ms(),
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    bridge.apply_prompt_changes();
+    Ok(saved)
 }
 
 #[tauri::command(async)]
@@ -2009,29 +2218,34 @@ fn prompt_restore(id: i64, version: i64, state: State<'_, HostState>) -> Result<
         .lock()
         .map_err(|_| "Prompts are unavailable.")?
         .restore_prompt(id, version, now_ms())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if let Ok(bridge) = state.bridge.lock() {
+        bridge.apply_prompt_changes();
+    }
+    Ok(())
 }
 
 /// Every place that refers to the prompt, so deleting it can warn first.
 #[tauri::command(async)]
 fn prompt_usages(id: i64, state: State<'_, HostState>) -> Result<Vec<String>, String> {
+    let assistant = assistant_config(&state);
     let mut bridge = state.bridge.lock().map_err(|_| "Prompts are unavailable.")?;
     bridge.reload_settings().map_err(|error| error.to_string())?;
-    let mut usages = bridge.prompt_usages(id).map_err(|error| error.to_string())?;
-    let prompt = bridge
-        .prompts()
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .find(|prompt| prompt.id == id);
-    drop(bridge);
-    if let Some(prompt) = prompt
-        && let Some(directory) = state.store.path().parent()
-        && let Ok(config) =
-            phorminx_assistant::ConfigStore::new(directory.join("assistant.json")).load()
-    {
-        usages.extend(crate::prompts::assistant_usages(&config, &prompt));
-    }
-    Ok(usages)
+    Ok(bridge
+        .prompt_usage_map(assistant.as_ref())
+        .remove(&id)
+        .unwrap_or_default())
+}
+
+/// Saves a built-in prompt's shipped text as its newest version.
+#[tauri::command(async)]
+fn prompt_reset(id: i64, state: State<'_, HostState>) -> Result<(), String> {
+    state
+        .bridge
+        .lock()
+        .map_err(|_| "Prompts are unavailable.")?
+        .reset_prompt(id, now_ms())
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -2216,19 +2430,50 @@ fn open_feedback(app: &tauri::AppHandle) -> Result<(), String> {
             .set_focus()
             .map_err(|_| "Feedback could not be focused.")?;
     } else {
+        let height = feedback_height(app);
         WebviewWindowBuilder::new(
             app,
             "feedback",
             WebviewUrl::App("tauri-preview/feedback.html".into()),
         )
         .title("Phorminx · Feedback")
-        .inner_size(600.0, 570.0)
+        .inner_size(FEEDBACK_WIDTH, height)
         .min_inner_size(420.0, 400.0)
+        .center()
         .resizable(true)
         .build()
         .map_err(|_| "Feedback could not be opened.")?;
     }
     Ok(())
+}
+
+const FEEDBACK_WIDTH: f64 = 600.0;
+/// Tall enough for the whole form without scrolling; the website comment
+/// option makes it about 820 px, which scrolls.
+const FEEDBACK_HEIGHT: f64 = 780.0;
+/// Room left for the title bar and a little space around the window.
+const FEEDBACK_SCREEN_MARGIN: f64 = 60.0;
+
+/// The feedback window's height in logical pixels, clamped to the work area
+/// of the monitor the main window is on (else the primary monitor).
+fn feedback_height(app: &tauri::AppHandle) -> f64 {
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|window| window.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let available = monitor.map(|monitor| {
+        f64::from(monitor.work_area().size.height) / monitor.scale_factor().max(0.5)
+    });
+    clamped_feedback_height(available)
+}
+
+fn clamped_feedback_height(work_area_height: Option<f64>) -> f64 {
+    match work_area_height {
+        Some(available) if available.is_finite() && available > 0.0 => {
+            FEEDBACK_HEIGHT.min(available - FEEDBACK_SCREEN_MARGIN).max(400.0)
+        }
+        _ => FEEDBACK_HEIGHT,
+    }
 }
 
 fn present_feedback(
@@ -2248,6 +2493,14 @@ fn present_feedback(
 mod tests {
     use super::*;
     use crate::ui_bridge::UiMutation;
+
+    #[test]
+    fn feedback_window_fits_the_work_area() {
+        assert_eq!(clamped_feedback_height(None), 780.0);
+        assert_eq!(clamped_feedback_height(Some(1040.0)), 780.0);
+        assert_eq!(clamped_feedback_height(Some(728.0)), 668.0);
+        assert_eq!(clamped_feedback_height(Some(300.0)), 400.0);
+    }
 
     #[test]
     fn startup_registration_is_dispatched_before_runtime_restart() {

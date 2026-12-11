@@ -114,39 +114,42 @@
     await act(() => invoke('investigation_set_active', {id: playing ? id : null}), playing ? `Capturing to ${title}.` : 'Paused.');
   }
 
+  // The shared list (lists.js): a click opens the investigation's page.
   function renderList(overview) {
-    const rows = invListRows(overview.investigations, overview.activeId);
+    const query = $('inv-query').value.trim();
+    const rows = invListRows(overview.investigations, overview.activeId)
+      .filter((row) => window.PhorminxList.matches(query, row.title));
     // Polling must not rebuild unchanged rows under the pointer or focus.
-    const key = JSON.stringify(rows.map((row) => [row.id, row.title, row.live, row.summary, invRelativeTime(row.updatedAtMs)]));
+    const key = JSON.stringify([query, rows.map((row) => [row.id, row.title, row.live, row.status, invUpdatedLabel(row.updatedAtMs)])]);
     if (key === state.listKey) return;
     state.listKey = key;
-    const fragment = document.createDocumentFragment();
-    for (const row of rows) {
-      const item = el('div', `inv-row${row.live ? ' live' : ''}`);
-      item.setAttribute('role', 'listitem');
-      const open = el('button', 'inv-row-open');
-      open.type = 'button';
-      const title = el('span', 'inv-row-title');
-      if (row.live) title.append(el('span', 'inv-live', ''));
-      title.append(el('strong', '', row.title));
-      if (row.live) title.append(el('span', 'inv-row-state', 'Capturing'));
-      const meta = el('span', 'inv-row-meta');
-      const updated = el('time', '', invRelativeTime(row.updatedAtMs));
-      updated.dateTime = new Date(row.updatedAtMs).toISOString();
-      updated.title = fullTimeLabel(row.updatedAtMs);
-      meta.append(el('span', '', row.summary), updated);
-      open.append(title, meta);
-      open.addEventListener('click', () => openInvestigation(row.id));
-      const play = el('button', 'inv-play compact');
+    const items = rows.map((row) => {
+      const play = el('button', 'lr-round');
       play.type = 'button';
+      play.innerHTML = row.live ? "<svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M7 5h4v14H7zM13 5h4v14h-4z\"/></svg>" : "<svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" aria-hidden=\"true\" fill=\"currentColor\"><path d=\"M8 5v14l11-7z\"/></svg>";
       play.setAttribute('aria-pressed', String(row.live));
-      play.setAttribute('aria-label', `${row.live ? 'Pause' : 'Capture into'} ${row.title}`);
+      play.setAttribute('aria-label', `${row.live ? 'Pause capturing into' : 'Capture into'} ${row.title}`);
       play.title = row.live ? 'Pause capturing' : 'Capture here';
       play.addEventListener('click', () => void setPlaying(row.id, !row.live));
-      item.append(open, play);
-      fragment.append(item);
+      return window.PhorminxList.row({
+        key: row.id,
+        meta: invUpdatedLabel(row.updatedAtMs),
+        title: row.title,
+        live: row.live,
+        badge: row.live ? {text: 'CAPTURING'} : null,
+        status: row.status,
+        trailing: [play],
+        chevron: true,
+        label: `Open ${row.title}`,
+        onOpen: () => openInvestigation(row.id),
+      });
+    });
+    window.PhorminxList.render($('inv-list'), items, window.PhorminxList.emptyText(query, 'No investigations yet.'));
+    for (const item of $('inv-list').querySelectorAll('.lr')) {
+      const row = rows.find((entry) => String(entry.id) === item.dataset.key);
+      const meta = item.querySelector('.lr-main > small');
+      if (row && meta) meta.title = fullTimeLabel(row.updatedAtMs);
     }
-    $('inv-list').replaceChildren(fragment);
   }
 
   function renderOverview(overview) {
@@ -154,8 +157,7 @@
     if (state.page === 'detail' && !ids.includes(state.id)) showList();
     const empty = !overview.investigations.length;
     $('inv-empty').hidden = !empty;
-    $('inv-list').hidden = empty;
-    $('inv-new').hidden = empty;
+    $('inv-list-box').hidden = empty;
     if (state.page === 'list') renderList(overview);
     const active = state.id !== null && state.id === overview.activeId;
     $('inv-live').hidden = !active;
@@ -700,6 +702,7 @@
     if (id) openInvestigation(id);
   });
   $('inv-back').addEventListener('click', showList);
+  $('inv-query').addEventListener('input', () => { if (state.overview) renderList(state.overview); });
   $('inv-play').addEventListener('click', () => {
     if (state.id !== null) void setPlaying(state.id, state.overview?.activeId !== state.id);
   });
@@ -1275,7 +1278,7 @@
 
   // ---------- AI link (a Claude or ChatGPT thread for this investigation) ----------
 
-  const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT'};
+  const AI_LINK_NAMES = {claude: 'Claude', codex: 'ChatGPT', connected: 'Your AI'};
 
   async function loadAiLink(kind = 'status', provider = null) {
     if (state.id === null) return;
@@ -1288,17 +1291,41 @@
     if (key !== state.aiLinkKey) { state.aiLinkKey = key; renderMessages(); }
   }
 
+  // Install and Sign in for the chosen provider (ai-setup.js). A provider that
+  // is not ready is not linked yet: the choice waits until the sign-in is done.
+  let pendingAiLink = '';
+  const aiSetup = window.PhorminxAiSetup?.create($('inv-ai-setup'), {
+    onReady(provider) {
+      if (pendingAiLink !== provider) return;
+      pendingAiLink = '';
+      void setAiLink(provider);
+    },
+    onError(message) { $('inv-assistant-notice').textContent = message; },
+  });
+
+  async function setAiLink(value) {
+    try {
+      await loadAiLink('set', value);
+      status(value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${state.aiLink?.label || AI_LINK_NAMES[value]}.`);
+    } catch (error) {
+      $('inv-assistant-notice').textContent = String(error);
+      renderAiLink();
+    }
+  }
+
   function renderAiLink() {
     const view = state.aiLink || {provider: '', label: '', available: [], replies: []};
     const select = $('inv-ai-link');
     const available = new Set(view.available);
     for (const option of select.options) {
       if (option.value === 'off') continue;
-      const missing = !available.has(option.value) && view.provider !== option.value;
-      option.disabled = missing;
-      option.textContent = `${AI_LINK_NAMES[option.value]} (${missing ? 'not installed' : 'AI link'})`;
+      const setupState = aiSetup ? aiSetup.state(option.value) : (available.has(option.value) ? 'ready' : 'not_installed');
+      const note = setupState === 'not_installed' ? 'not installed' : setupState === 'signed_out' || setupState === 'expired' ? 'sign in' : setupState === 'off' || setupState === 'waiting' ? 'connect' : option.value === 'connected' ? 'connected' : 'AI link';
+      option.textContent = `${AI_LINK_NAMES[option.value]} (${note})`;
     }
-    if (document.activeElement !== select) select.value = view.provider || 'off';
+    if (document.activeElement !== select) select.value = view.provider || pendingAiLink || 'off';
+    if (aiSetup && view.provider && !pendingAiLink) aiSetup.choose(view.provider);
+    if (aiSetup && !view.provider && !pendingAiLink) aiSetup.choose('');
     const banner = $('inv-ai-link-banner');
     banner.hidden = !view.provider;
     banner.textContent = view.provider ? `Sending your questions and this investigation's cards to ${view.label}.` : '';
@@ -1306,15 +1333,21 @@
     if (view.provider) $('inv-provider').textContent = `AI link · ${view.label}`;
   }
 
-  $('inv-ai-link').addEventListener('change', async (event) => {
-    try {
-      await loadAiLink('set', event.target.value);
-      status(event.target.value === 'off' ? 'AI link is off. Questions are answered locally.' : `Questions now go to ${AI_LINK_NAMES[event.target.value]}.`);
-    } catch (error) {
-      $('inv-assistant-notice').textContent = String(error);
-      renderAiLink();
+  $('inv-ai-link').addEventListener('change', (event) => {
+    const value = event.target.value;
+    if (value === 'off' || !aiSetup || aiSetup.usable(value)) {
+      pendingAiLink = '';
+      aiSetup?.choose(value === 'off' ? '' : value);
+      void setAiLink(value);
+      return;
     }
+    pendingAiLink = value;
+    aiSetup.choose(value);
+    void aiSetup.refresh();
   });
+  // Opening the picker checks the sign-in again.
+  for (const name of ['focus', 'pointerdown']) $('inv-ai-link').addEventListener(name, () => { void aiSetup?.refresh(); });
+  void aiSetup?.status();
 
   function renderMessages() {
     const detail = state.detail;
@@ -1366,6 +1399,9 @@
     $('inv-suggest').textContent = view.state === 'suggesting' ? 'Suggesting…' : 'Suggest connections';
     const answering = state.aiLink?.provider ? `${state.aiLink.label} is answering…` : 'Answering from your cards…';
     $('inv-assistant-notice').textContent = busy ? (view.state === 'answering' ? answering : 'Looking for connections…') : view.notice || '';
+    // A run that failed on the sign-in marks the provider: read it again.
+    if (view.notice && view.notice !== state.aiLinkNotice) void aiSetup?.status();
+    state.aiLinkNotice = view.notice || '';
     if (state.assistantBusy && !busy && visible()) void refresh(true);
     state.assistantBusy = busy;
   }
@@ -1407,6 +1443,15 @@
   });
 
   // ---------- lifecycle ----------
+
+  // Home opens an investigation from its tiles and timeline.
+  window.PhorminxInvestigations = {
+    async open(id) {
+      if (typeof showRoute === 'function') showRoute('investigations');
+      if (!state.overview?.investigations.some((item) => item.id === id)) await refresh();
+      openInvestigation(id);
+    },
+  };
 
   document.addEventListener('phorminx:route', (event) => {
     state.route = event.detail;

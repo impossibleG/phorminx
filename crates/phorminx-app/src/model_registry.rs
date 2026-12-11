@@ -48,6 +48,8 @@ pub struct RegistryEntry {
     pub digest: Option<String>,
     /// The exact build the published benchmarks measured, when there is one.
     pub benchmarked_digest: Option<String>,
+    /// The Whisper manifest id (`whisper-base-en-f16`); none for other families.
+    pub id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -210,7 +212,9 @@ pub fn uses(settings: &Settings, assistant: &AssistantConfig) -> Vec<(String, St
         add(&assistant.provider.model, "Investigations");
     }
     add(&assistant.fallback_model, "Meeting fallback");
-    add(&assistant.translation_model, "Live translation");
+    if assistant.translation_model != crate::ai_connect::TRANSLATION_MODEL {
+        add(&assistant.translation_model, "Live translation");
+    }
     for action in &assistant.actions {
         if action.payload_mode != ActionPayloadMode::Template {
             add(&action.payload_model, &format!("Action: {}", action.name));
@@ -221,14 +225,39 @@ pub fn uses(settings: &Settings, assistant: &AssistantConfig) -> Vec<(String, St
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
-    add(
-        &file_name(&settings.recognition.model_path),
-        "Dictation (Accurate)",
-    );
-    add(
-        &file_name(&settings.recognition.instant_model_path),
-        "Dictation (Instant)",
-    );
+    let accurate = file_name(&settings.recognition.model_path);
+    let instant = file_name(&settings.recognition.instant_model_path);
+    let dictation = match settings.recognition.mode {
+        crate::settings::RecognitionMode::Accurate => accurate,
+        crate::settings::RecognitionMode::Instant => instant.clone(),
+    };
+    add(&dictation, "Dictation");
+    let pinned_file = |id: &str| {
+        crate::model::pinned_models()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|spec| spec.id == id)
+            .map(|spec| spec.file_name)
+            .unwrap_or_default()
+    };
+    let meetings = &settings.meetings;
+    let live = match meetings.live_speech.as_str() {
+        "" => dictation,
+        "instant" => instant,
+        id => pinned_file(id),
+    };
+    add(&live, "Meetings live");
+    if meetings.final_transcript {
+        add(&pinned_file(&meetings.final_model), "Final transcript");
+        if meetings.fix_unclear_words {
+            let cleanup = if meetings.cleanup_model.trim().is_empty() {
+                settings.formatting.ollama_model.clone().unwrap_or_default()
+            } else {
+                meetings.cleanup_model.clone()
+            };
+            add(&cleanup, "Transcript cleanup");
+        }
+    }
     uses
 }
 
@@ -361,6 +390,7 @@ pub fn list(store: &SettingsStore) -> Vec<RegistryEntry> {
                 used_by: used_by(&uses, &name, "ollama"),
                 tags,
                 benchmarked_digest: benchmarked_digest(&name),
+                id: None,
                 name,
                 family: "ollama",
                 installed: true,
@@ -387,6 +417,7 @@ pub fn list(store: &SettingsStore) -> Vec<RegistryEntry> {
             note: (*note).to_owned(),
             digest: None,
             benchmarked_digest: benchmarked_digest(name),
+            id: None,
         });
     }
 
@@ -405,6 +436,7 @@ pub fn list(store: &SettingsStore) -> Vec<RegistryEntry> {
                     "many languages"
                 }
             ),
+            id: Some(spec.id.clone()),
             name: spec.file_name,
             family: "whisper",
             digest: None,
@@ -422,6 +454,7 @@ pub fn list(store: &SettingsStore) -> Vec<RegistryEntry> {
             family: "vosk",
             digest: None,
             benchmarked_digest: None,
+            id: None,
             tags: vec![SPEECH],
             installed: selected || models.join(choice.directory).is_dir(),
             size_bytes: Some(choice.bytes),
@@ -435,6 +468,7 @@ pub fn list(store: &SettingsStore) -> Vec<RegistryEntry> {
         family: "ocr",
         digest: None,
         benchmarked_digest: None,
+        id: None,
         tags: vec![OCR],
         installed: ocr_installed,
         size_bytes: Some(crate::investigation_ocr::total_download_bytes()),
@@ -547,6 +581,47 @@ pub fn start_pull(name: &str, expected: Option<&str>) -> Result<PullView, String
     Ok(pull_status())
 }
 
+/// The Models page's Remove: deletes a Whisper file or an Ollama model that
+/// no feature uses. A model in use is changed in Settings › Models first.
+pub fn remove(store: &SettingsStore, family: &str, name: &str) -> Result<String, String> {
+    let settings = store.load().unwrap_or_default();
+    let assistant = store
+        .path()
+        .parent()
+        .map(|directory| ConfigStore::new(directory.join("assistant.json")).load().unwrap_or_default())
+        .unwrap_or_default();
+    let used = used_by(&uses(&settings, &assistant), name, family);
+    if !used.is_empty() {
+        return Err(format!(
+            "{name} is used by {}. Choose another model in Settings › Models first.",
+            used.join(", ")
+        ));
+    }
+    match family {
+        "whisper" => {
+            let spec = crate::model::pinned_models()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|spec| spec.file_name == name)
+                .ok_or("Only Phorminx's own speech models can be removed here.")?;
+            let path = store.resolve_model_path(&PathBuf::from("models").join(&spec.file_name));
+            std::fs::remove_file(&path).map_err(|_| format!("{name} could not be removed."))?;
+            Ok(format!("{name} was removed."))
+        }
+        "ollama" => {
+            let name = checked_name(name)?;
+            agent(Some(Duration::from_secs(30)))
+                .delete(format!("{OLLAMA}/api/delete"))
+                .header("Content-Type", "application/json")
+                .force_send_body()
+                .send(serde_json::json!({ "model": name }).to_string())
+                .map_err(|_| format!("Ollama could not remove {name}."))?;
+            Ok(format!("{name} was removed."))
+        }
+        _ => Err("This model cannot be removed here.".into()),
+    }
+}
+
 fn installed_digest(name: &str) -> Option<String> {
     OllamaClient::new(
         OllamaEndpoint::default(),
@@ -630,6 +705,7 @@ mod tests {
             note: String::new(),
             digest: Some("d".into()),
             benchmarked_digest: benchmarked_digest(name),
+            id: None,
         }
     }
 
@@ -717,7 +793,7 @@ mod tests {
         let uses = uses(&settings, &assistant);
         assert_eq!(
             used_by(&uses, "qwen2.5:7b", "ollama"),
-            ["Formatting", "Live translation"]
+            ["Formatting", "Live translation", "Transcript cleanup"]
         );
         assert_eq!(
             used_by(&uses, "nomic-embed-text:latest", "ollama"),
@@ -729,7 +805,23 @@ mod tests {
         );
         assert_eq!(
             used_by(&uses, "ggml-base.en.bin", "whisper"),
-            ["Dictation (Accurate)"]
+            ["Dictation", "Meetings live"]
+        );
+        assert_eq!(
+            used_by(&uses, "ggml-large-v3-turbo-q8_0.bin", "whisper"),
+            ["Final transcript"]
+        );
+        settings.meetings.live_speech = "instant".into();
+        settings.meetings.final_transcript = false;
+        let uses = super::uses(&settings, &assistant);
+        assert_eq!(used_by(&uses, "ggml-base.en.bin", "whisper"), ["Dictation"]);
+        assert_eq!(
+            used_by(&uses, "vosk-model-small-en-us-0.15", "vosk"),
+            ["Meetings live"]
+        );
+        assert_eq!(
+            used_by(&uses, "qwen2.5:7b", "ollama"),
+            ["Formatting", "Live translation"]
         );
         assert!(used_by(&uses, "qwen2.5:1.5b", "ollama").is_empty());
     }

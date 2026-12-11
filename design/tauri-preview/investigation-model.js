@@ -194,11 +194,24 @@ function invRelativeTime(ms, nowMs = Date.now(), locale = undefined) {
   return invDayLabel(ms, nowMs, locale);
 }
 
+// "14 items · 5 notes, 6 screenshots, 3 links": a list row's status line.
+function invListStatus(kinds) {
+  const total = Object.values(kinds || {}).reduce((sum, count) => sum + (count > 0 ? count : 0), 0);
+  if (!total) return 'No items yet';
+  return `${total === 1 ? '1 item' : `${total} items`} · ${invKindSummary(kinds).replace(/ · /g, ', ')}`;
+}
+
+// "Updated 2 min ago", "Updated yesterday", "Updated Dec 6".
+function invUpdatedLabel(ms, nowMs = Date.now(), locale = undefined) {
+  const text = invRelativeTime(ms, nowMs, locale);
+  return `Updated ${/^(Just now|Yesterday|Today)/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text}`;
+}
+
 // Rows for the list page: the playing investigation first, then by update.
 function invListRows(investigations, activeId) {
   return [...investigations]
     .sort((a, b) => (b.id === activeId) - (a.id === activeId) || b.updatedAtMs - a.updatedAtMs || b.id - a.id)
-    .map((item) => ({id: item.id, title: item.title, live: item.id === activeId, updatedAtMs: item.updatedAtMs, summary: invKindSummary(item.kinds)}));
+    .map((item) => ({id: item.id, title: item.title, live: item.id === activeId, updatedAtMs: item.updatedAtMs, summary: invKindSummary(item.kinds), status: invListStatus(item.kinds)}));
 }
 
 // Why the capture window cannot submit yet; null when it can.
@@ -216,5 +229,5 @@ function invCaptureProblem(kind, fields) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = {invKindLabel, invCardLabel, invSplitCitations, invDayLabel, invVisibleItems, invNodeHeight, invFitView, invZoomAt, invScreenToWorld, invEdgePath, invMidpoint, invParseLayout, invShortcutFromEvent, invFormatBytes, invClampZoom, invKindSummary, invFilterCounts, invRelativeTime, invListRows, invCaptureProblem, INV_NODE_WIDTH};
+  module.exports = {invKindLabel, invCardLabel, invSplitCitations, invDayLabel, invVisibleItems, invNodeHeight, invFitView, invZoomAt, invScreenToWorld, invEdgePath, invMidpoint, invParseLayout, invShortcutFromEvent, invFormatBytes, invClampZoom, invKindSummary, invFilterCounts, invRelativeTime, invListStatus, invUpdatedLabel, invListRows, invCaptureProblem, INV_NODE_WIDTH};
 }

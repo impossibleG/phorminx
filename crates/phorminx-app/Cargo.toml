@@ -53,6 +53,7 @@ ureq.workspace = true
 url.workspace = true
 winit.workspace = true
 zip.workspace = true
+zeroize = "=1.9.0"
 pdf-extract.workspace = true
 
 [target.'cfg(windows)'.dependencies]

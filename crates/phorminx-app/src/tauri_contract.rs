@@ -137,6 +137,8 @@ pub struct HistoryItemView {
     pub duration_ms: Option<u64>,
     /// Why AI formatting did not apply, when it did not.
     pub formatting_note: Option<String>,
+    /// The style that formatted the text, when one did and it was kept.
+    pub formatting_style: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -165,6 +167,11 @@ pub struct LexiconItemView {
 pub struct ProfileItemView {
     pub executable: String,
     pub summary: String,
+    /// What Settings › Dictation › Per-app rules shows on each row.
+    pub formatting_style: &'static str,
+    pub language: Option<String>,
+    pub insertion_preference: &'static str,
+    pub deny: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -178,18 +185,23 @@ pub struct ProfileDetailView {
     pub deny: bool,
 }
 
+/// A formatting style as the window names it.
+const fn formatting_style_name(style: phorminx_persistence::FormattingStyle) -> &'static str {
+    match style {
+        phorminx_persistence::FormattingStyle::Raw => "raw",
+        phorminx_persistence::FormattingStyle::Light => "light",
+        phorminx_persistence::FormattingStyle::Balanced => "balanced",
+        phorminx_persistence::FormattingStyle::Strong => "strong",
+        phorminx_persistence::FormattingStyle::Structured => "structured",
+        phorminx_persistence::FormattingStyle::Custom => "custom",
+    }
+}
+
 impl From<&crate::ui_bridge::UiProfileItem> for ProfileDetailView {
     fn from(value: &crate::ui_bridge::UiProfileItem) -> Self {
         Self {
             executable: value.executable.clone(),
-            formatting_style: match value.formatting_style {
-                phorminx_persistence::FormattingStyle::Raw => "raw",
-                phorminx_persistence::FormattingStyle::Light => "light",
-                phorminx_persistence::FormattingStyle::Balanced => "balanced",
-                phorminx_persistence::FormattingStyle::Strong => "strong",
-                phorminx_persistence::FormattingStyle::Structured => "structured",
-                phorminx_persistence::FormattingStyle::Custom => "custom",
-            },
+            formatting_style: formatting_style_name(value.formatting_style),
             custom_instructions: value.custom_instructions.clone(),
             language: value.language.clone(),
             insertion_preference: match value.insertion_preference {
@@ -220,9 +232,28 @@ pub struct AppSettingsView {
     pub show_live_text: bool,
     pub direct_shortcut: Option<String>,
     pub theme: String,
+    /// `launchpad`, `instrument` or `timeline`.
+    pub home_layout: &'static str,
     pub history_retention: String,
     pub launch_at_login: bool,
     pub embedding_model: Option<String>,
+    /// The dictation Whisper model's manifest id, when it is a pinned one.
+    pub accurate_model_id: Option<String>,
+    pub meetings: MeetingSettingsView,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingSettingsView {
+    pub live_speech: String,
+    pub final_transcript: bool,
+    pub final_model: String,
+    pub fix_unclear_words: bool,
+    pub cleanup_model: String,
+    pub keep_recording: &'static str,
+    pub assistant: String,
+    pub commentary_interval_secs: u32,
+    pub download_format: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -301,6 +332,7 @@ impl From<&UiSnapshot> for AppView {
                     target_app: item.target_executable.clone(),
                     duration_ms: item.audio_duration_ms,
                     formatting_note: crate::review::formatting_summary(&item.warnings),
+                    formatting_style: item.formatting_style.map(formatting_style_name),
                 })
                 .collect(),
             lexicon: value
@@ -324,9 +356,16 @@ impl From<&UiSnapshot> for AppView {
             profiles: value
                 .profiles
                 .iter()
-                .map(|item| ProfileItemView {
-                    executable: item.executable.clone(),
-                    summary: item.summary(),
+                .map(|item| {
+                    let detail = ProfileDetailView::from(item);
+                    ProfileItemView {
+                        executable: item.executable.clone(),
+                        summary: item.summary(),
+                        formatting_style: detail.formatting_style,
+                        language: detail.language,
+                        insertion_preference: detail.insertion_preference,
+                        deny: detail.deny,
+                    }
                 })
                 .collect(),
             settings: AppSettingsView {
@@ -347,6 +386,7 @@ impl From<&UiSnapshot> for AppView {
                 show_live_text: settings.interaction.show_live_text,
                 direct_shortcut: settings.interaction.direct_dictation_shortcut.clone(),
                 theme: format!("{:?}", settings.appearance.theme).to_lowercase(),
+                home_layout: settings.appearance.home.key(),
                 history_retention: match settings.privacy.history_retention {
                     crate::settings::HistoryRetention::Disabled => "disabled",
                     crate::settings::HistoryRetention::OneDay => "one-day",
@@ -357,6 +397,26 @@ impl From<&UiSnapshot> for AppView {
                 .into(),
                 launch_at_login: settings.startup.launch_at_login,
                 embedding_model: settings.search.embedding_model.clone(),
+                accurate_model_id: settings
+                    .recognition
+                    .accurate_model
+                    .manifest_id()
+                    .map(str::to_owned),
+                meetings: MeetingSettingsView {
+                    live_speech: settings.meetings.live_speech.clone(),
+                    final_transcript: settings.meetings.final_transcript,
+                    final_model: settings.meetings.final_model.clone(),
+                    fix_unclear_words: settings.meetings.fix_unclear_words,
+                    cleanup_model: settings.meetings.cleanup_model.clone(),
+                    keep_recording: match settings.meetings.keep_recording {
+                        crate::settings::RecordingRetention::AfterFinal => "after-final",
+                        crate::settings::RecordingRetention::ThirtyDays => "thirty-days",
+                        crate::settings::RecordingRetention::UntilDeleted => "until-deleted",
+                    },
+                    assistant: settings.meetings.assistant.clone(),
+                    commentary_interval_secs: settings.meetings.commentary_interval_secs,
+                    download_format: settings.meetings.download_format.clone(),
+                },
             },
             systems: vec![
                 SystemView {
@@ -448,6 +508,44 @@ pub struct MeetingView {
     pub assistant_busy: bool,
     pub active_answer_model: String,
     pub notice: String,
+    /// The final transcript being made after a meeting, or the last one made.
+    pub final_transcript: Option<FinalProgressView>,
+    /// The opened saved session's final transcript and kept audio.
+    pub saved_final: SavedFinalView,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinalProgressView {
+    pub session_id: i64,
+    /// `running`, `done` or `failed`.
+    pub state: String,
+    pub percent: u8,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFinalView {
+    /// `""` (none), `pending`, `running`, `done`, `failed` or `off`.
+    pub state: String,
+    pub detail: String,
+    pub lines: Vec<FinalLineView>,
+    pub recording_kept: bool,
+    pub recording_until_ms: Option<i64>,
+    pub summary: String,
+    pub summary_by: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinalLineView {
+    pub start_sample: u64,
+    pub end_sample: u64,
+    /// `microphone`, `computer`, or `conversation` for a single source.
+    pub source: &'static str,
+    pub text: String,
+    pub heard: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, serde::Deserialize)]
@@ -502,6 +600,10 @@ pub struct SessionItemView {
     pub id: i64,
     pub title: String,
     pub source: String,
+    pub created_at_ms: i64,
+    pub seconds: u64,
+    /// `""`, `pending`, `running`, `done`, `failed` or `off`.
+    pub final_state: String,
 }
 
 impl From<&SavedMeeting> for SessionItemView {
@@ -510,6 +612,9 @@ impl From<&SavedMeeting> for SessionItemView {
             id: value.id,
             title: value.title.clone(),
             source: value.source.clone(),
+            created_at_ms: value.created_at_ms,
+            seconds: value.seconds,
+            final_state: value.final_state.clone(),
         }
     }
 }
@@ -563,6 +668,7 @@ pub struct ChatLineView {
     pub text: String,
     pub status: String,
     pub kind: String,
+    pub at_sample: Option<u64>,
 }
 
 impl From<&ChatLine> for ChatLineView {
@@ -572,6 +678,9 @@ impl From<&ChatLine> for ChatLineView {
             text: value.text.clone(),
             status: value.status.clone(),
             kind: value.kind.clone(),
+            at_sample: value
+                .at_sample
+                .or(value.context_samples.map(|(_, end)| end)),
         }
     }
 }
@@ -655,6 +764,38 @@ impl From<&WorkspaceSnapshot> for MeetingView {
             assistant_busy: value.ai_busy,
             active_answer_model: value.active_answer_model.clone(),
             notice: value.notice.clone(),
+            final_transcript: value
+                .final_progress
+                .as_ref()
+                .map(|progress| FinalProgressView {
+                    session_id: progress.session_id,
+                    state: progress.state.clone(),
+                    percent: progress.percent,
+                    detail: progress.detail.clone(),
+                }),
+            saved_final: SavedFinalView {
+                state: value.final_state.clone(),
+                detail: value.final_detail.clone(),
+                lines: value
+                    .final_lines
+                    .iter()
+                    .map(|line| FinalLineView {
+                        start_sample: line.start_sample,
+                        end_sample: line.end_sample,
+                        source: match line.source.as_str() {
+                            "mic" => "microphone",
+                            "system" => "computer",
+                            _ => "conversation",
+                        },
+                        text: line.text.clone(),
+                        heard: line.heard.clone(),
+                    })
+                    .collect(),
+                recording_kept: value.recording_kept,
+                recording_until_ms: value.recording_until_ms,
+                summary: value.summary.clone(),
+                summary_by: value.summary_by.clone(),
+            },
         }
     }
 }

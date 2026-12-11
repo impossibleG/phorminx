@@ -31,6 +31,7 @@ pub use onboarding::{
 };
 pub use prompt::{
     FormatProfile, FormatPrompt, PromptError, PromptPlan, build_prompt, restructures,
+    set_instruction_override,
 };
 pub use validation::{
     OutputValidator, ProtectedToken, ProtectedTokens, ValidationError, ValidationPolicy,

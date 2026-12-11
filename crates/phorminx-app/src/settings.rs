@@ -37,6 +37,8 @@ pub struct Settings {
     pub appearance: AppearanceSettings,
     #[serde(default)]
     pub search: SearchSettings,
+    #[serde(default)]
+    pub meetings: MeetingSettings,
     /// What this build could not read, kept so a save does not lose it.
     #[serde(skip)]
     pub preserved: PreservedSettings,
@@ -58,6 +60,7 @@ impl Default for Settings {
             search: SearchSettings {
                 embedding_model: Some("nomic-embed-text:latest".to_owned()),
             },
+            meetings: MeetingSettings::default(),
             preserved: PreservedSettings::default(),
         }
     }
@@ -417,6 +420,62 @@ pub struct SearchSettings {
     pub embedding_model: Option<String>,
 }
 
+/// Meetings: which speech model the live transcript uses, and what happens
+/// after Finish. Model choices are made in Settings › Models.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeetingSettings {
+    /// The live transcript's speech model: empty for the same as dictation,
+    /// `instant` for Vosk, or a Whisper manifest id.
+    pub live_speech: String,
+    /// Run the whole recording again after Finish, for a final transcript.
+    pub final_transcript: bool,
+    /// The Whisper manifest id the final transcript uses.
+    pub final_model: String,
+    /// Let a local language model correct garbled words in the final transcript.
+    pub fix_unclear_words: bool,
+    /// The local model that fixes unclear words; empty for the formatting model.
+    pub cleanup_model: String,
+    #[serde(deserialize_with = "lenient")]
+    pub keep_recording: RecordingRetention,
+    /// Who answers in meetings by default: empty for the local model chosen
+    /// as the Meeting assistant, or `claude`, `codex` or `connected` for an AI
+    /// link that the meeting starts with.
+    pub assistant: String,
+    /// How often commentary runs, in seconds, unless the companion changes it
+    /// for one meeting.
+    pub commentary_interval_secs: u32,
+    /// The format listed first in Saved sessions › Download: `markdown` or `text`.
+    pub download_format: String,
+}
+
+impl Default for MeetingSettings {
+    fn default() -> Self {
+        Self {
+            live_speech: String::new(),
+            final_transcript: true,
+            final_model: "whisper-large-v3-turbo-q8-0".to_owned(),
+            fix_unclear_words: true,
+            cleanup_model: String::new(),
+            keep_recording: RecordingRetention::AfterFinal,
+            assistant: String::new(),
+            commentary_interval_secs: 30,
+            download_format: "markdown".to_owned(),
+        }
+    }
+}
+
+/// How long a meeting's encrypted recording is kept.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingRetention {
+    /// Deleted once the final transcript is done (or right away without one).
+    #[default]
+    AfterFinal,
+    ThirtyDays,
+    UntilDeleted,
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordingMode {
@@ -463,6 +522,37 @@ pub struct StartupSettings {
 pub struct AppearanceSettings {
     #[serde(deserialize_with = "lenient")]
     pub theme: AppearancePreference,
+    /// Which Home layout opens. Settings saved before it existed get Launchpad.
+    #[serde(deserialize_with = "lenient")]
+    pub home: HomeLayout,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomeLayout {
+    #[default]
+    Launchpad,
+    Instrument,
+    Timeline,
+}
+
+impl HomeLayout {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Launchpad => "launchpad",
+            Self::Instrument => "instrument",
+            Self::Timeline => "timeline",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "launchpad" => Some(Self::Launchpad),
+            "instrument" => Some(Self::Instrument),
+            "timeline" => Some(Self::Timeline),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -1461,6 +1551,31 @@ language = "pt-BR"
             let decoded: Settings = toml::from_str(&encoded).unwrap();
             assert_eq!(decoded.appearance.theme, preference);
         }
+    }
+
+    #[test]
+    fn home_layout_defaults_to_launchpad_and_round_trips() {
+        // Settings saved before the Home choice existed open Launchpad.
+        let old: Settings = toml::from_str("schema_version = 7
+[appearance]
+theme = \"dark\"
+").unwrap();
+        assert_eq!(old.appearance.home, HomeLayout::Launchpad);
+        assert_eq!(old.appearance.theme, AppearancePreference::Dark);
+        // An unknown value from a newer build falls back instead of failing.
+        let unknown: Settings = toml::from_str("schema_version = 7
+[appearance]
+home = \"mosaic\"
+").unwrap();
+        assert_eq!(unknown.appearance.home, HomeLayout::Launchpad);
+        for layout in [HomeLayout::Launchpad, HomeLayout::Instrument, HomeLayout::Timeline] {
+            let mut settings = Settings::default();
+            settings.appearance.home = layout;
+            let decoded: Settings = toml::from_str(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+            assert_eq!(decoded.appearance.home, layout);
+            assert_eq!(HomeLayout::parse(layout.key()), Some(layout));
+        }
+        assert_eq!(HomeLayout::parse("grid"), None);
     }
 
     #[test]

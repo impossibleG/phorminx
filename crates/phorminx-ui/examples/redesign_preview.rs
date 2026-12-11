@@ -39,7 +39,7 @@ impl Preview {
             input_devices: vec!["Example microphone".into()],
             output_devices: vec!["Headphones".into()],
             available_models: vec!["Qwen 3 · 8B".into()],
-            sessions: vec![SavedMeeting { id: 1, title: "Release scope & Friday delivery".into(), source: "Computer audio".into() }],
+            sessions: vec![SavedMeeting { id: 1, title: "Release scope & Friday delivery".into(), source: "Computer audio".into(), ..Default::default() }],
             actions: vec![ActionDraft { id: "notes".into(), name: "Capture a note".into(), launcher_slot: Some(7), method: "POST".into(), endpoint: "https://notes.example.com/inbox".into(), ..Default::default() }, ActionDraft { id: "tasks".into(), name: "Create a task".into(), launcher_slot: Some(8), method: "POST".into(), endpoint: "https://tasks.example.com/items".into(), payload_mode: ActionPayloadMode::AiJson, ..Default::default() }],
             ..Default::default()
         };

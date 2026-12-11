@@ -659,7 +659,14 @@ fn missing_provider_keeps_cutoff_retryable_while_new_speech_accumulates() {
 #[test]
 fn context_budget_includes_preset_and_does_not_consume_rejected_portion() {
     let mut f = fixture();
-    let text = "a".repeat(CONTEXT_BYTES);
+    // An empty preset still sends the built-in meeting instructions and the
+    // rules about untrusted transcripts.
+    let fallback = crate::builtin_prompts::with_meeting_rules(
+        crate::builtin_prompts::MEETING_INSTRUCTIONS_TEXT,
+    )
+    .len();
+    let text = "a".repeat(CONTEXT_BYTES - fallback);
+    f.host.config.preset = "Help with this meeting. ".repeat(20);
     f.host.boundaries.request_cutoff(1, 10).unwrap();
     segment(&mut f.host, 0, 10, &text);
     assert!(
@@ -1173,4 +1180,91 @@ fn switching_the_ai_link_off_stops_sending_at_once() {
         .load(LinkKind::Meeting, f.id);
     assert!(!saved.enabled);
     assert!(saved.claude.is_some_and(|session| session.started));
+}
+
+#[test]
+fn kept_recordings_follow_their_meeting_and_settings() {
+    let mut f = fixture();
+    let dir = f.directory.path().to_path_buf();
+    let make = |name: &str| {
+        let folder = meeting_recording::recordings_dir(&dir).join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("microphone.phxrec"), b"synthetic").unwrap();
+        folder
+    };
+    let kept = make("rec-0a");
+    let expired = make("rec-0b");
+    let orphan = make("rec-0c");
+    let other = f
+        .host
+        .db
+        .meetings()
+        .create("Older meeting", "system", now_ms())
+        .unwrap()
+        .unwrap();
+    let finals = f.host.db.meeting_final();
+    assert!(
+        finals
+            .start_recording(f.id, "rec-0a", now_ms(), None, false, false)
+            .unwrap()
+    );
+    assert!(
+        finals
+            .start_recording(other, "rec-0b", now_ms(), Some(now_ms() - 1), false, false)
+            .unwrap()
+    );
+    f.host.sweep_recordings();
+    assert!(kept.exists());
+    assert!(
+        !expired.exists(),
+        "audio past its keep-until time is deleted"
+    );
+    assert!(!orphan.exists(), "a folder no meeting refers to is deleted");
+    assert_eq!(
+        f.host
+            .db
+            .meeting_final()
+            .recording(other)
+            .unwrap()
+            .unwrap()
+            .folder,
+        ""
+    );
+
+    // Opening the session shows the kept audio; deleting it keeps the meeting.
+    f.host.open_session(f.id).unwrap();
+    assert!(f.host.view.recording_kept);
+    assert_eq!(f.host.view.final_state, "off");
+    f.host
+        .handle(WorkspaceEvent::DeleteRecording(f.id))
+        .unwrap();
+    assert!(!kept.exists());
+    assert!(!f.host.view.recording_kept);
+    assert!(f.host.db.meetings().get(f.id).unwrap().is_some());
+    // Without audio there is nothing to make a final transcript from.
+    assert!(
+        f.host
+            .handle(WorkspaceEvent::MakeFinalTranscript(f.id))
+            .is_err()
+    );
+
+    // Deleting a meeting deletes its audio too.
+    let again = make("rec-0d");
+    let third = f
+        .host
+        .db
+        .meetings()
+        .create("Third", "system", now_ms())
+        .unwrap()
+        .unwrap();
+    assert!(
+        f.host
+            .db
+            .meeting_final()
+            .start_recording(third, "rec-0d", now_ms(), None, false, true)
+            .unwrap()
+    );
+    f.host.new_session().unwrap();
+    f.host.handle(WorkspaceEvent::Delete(third)).unwrap();
+    assert!(!again.exists());
 }

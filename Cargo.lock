@@ -5596,6 +5596,7 @@ dependencies = [
  "windows",
  "winit",
  "winresource",
+ "zeroize",
  "zip",
 ]
 

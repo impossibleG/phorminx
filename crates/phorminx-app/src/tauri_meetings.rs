@@ -157,8 +157,28 @@ pub fn install_meeting_commands(
             meeting_layout,
             meeting_save_translation,
             meeting_save_devices,
-            meeting_theme
+            meeting_export,
+            meeting_show_file,
+            meeting_theme,
+            ai_link_setup
         ])
+}
+
+/// The AI link's in-app setup, shared by the companion and investigations:
+/// `status`, `refresh`, `sign_in`, `cancel`, `code`, `open_sign_in_page`,
+/// `install_plan`, `install` or `dismiss`. See `ai_setup.rs`.
+#[tauri::command(async)]
+pub(crate) fn ai_link_setup(
+    action: String,
+    provider: Option<String>,
+    text: Option<String>,
+) -> Result<crate::ai_setup::SetupView, String> {
+    crate::ai_setup::handle(
+        crate::ai_setup::global(),
+        &action,
+        provider.as_deref(),
+        text.as_deref(),
+    )
 }
 
 #[tauri::command(async)]
@@ -345,8 +365,8 @@ pub fn open_companion(app: &tauri::AppHandle) -> Result<(), String> {
             WebviewUrl::App("tauri-preview/companion.html".into()),
         )
         .title("Phorminx · Live companion")
-        .inner_size(980.0, 720.0)
-        .min_inner_size(430.0, 500.0)
+        .inner_size(500.0, 780.0)
+        .min_inner_size(400.0, 500.0)
         .resizable(true)
         .build()
         .map_err(|_| "Companion could not be opened.")?;
@@ -363,6 +383,13 @@ pub(crate) async fn meeting_action(
 ) -> Result<(), String> {
     if kind == "companion" {
         return open_companion(&app);
+    }
+    if kind == "open-saved" {
+        // The companion's "Open in Phorminx": the main window on Meetings,
+        // which shows the saved meeting.
+        #[cfg(feature = "tauri-shell")]
+        crate::tauri_shell::focus_meetings(&app);
+        return Ok(());
     }
     if kind == "hide-companion" {
         let window = app
@@ -405,6 +432,19 @@ fn meeting_event(
             }
             WorkspaceEvent::Select(id)
         }
+        "make-final" | "delete-recording" => {
+            let id = value
+                .unwrap_or_default()
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .ok_or("Choose a saved session from the list.")?;
+            if kind == "make-final" {
+                WorkspaceEvent::MakeFinalTranscript(id)
+            } else {
+                WorkspaceEvent::DeleteRecording(id)
+            }
+        }
         "search" => {
             let query = value.unwrap_or_default().trim();
             if query.len() > 300 {
@@ -417,8 +457,10 @@ fn meeting_event(
         "commentary" => WorkspaceEvent::SetAutoCommentary(!snapshot.auto_commentary_enabled),
         "ai-link" => match value.unwrap_or_default() {
             "" | "off" => WorkspaceEvent::SetAiLink(None),
-            provider @ ("claude" | "codex") => WorkspaceEvent::SetAiLink(Some(provider.into())),
-            _ => return Err("Choose Claude or ChatGPT.".into()),
+            provider @ ("claude" | "codex" | "connected") => {
+                WorkspaceEvent::SetAiLink(Some(provider.into()))
+            }
+            _ => return Err("Choose Claude, ChatGPT or Your AI.".into()),
         },
         "commentary-interval" => {
             let seconds = value
@@ -544,7 +586,10 @@ pub(crate) fn meeting_save_translation(
         let snapshot = meeting
             .snapshot_after(u64::MAX)
             .ok_or("Meeting state is temporarily busy. Please retry.")?;
-        if !snapshot.available_models.iter().any(|name| name == model) {
+        // "Your AI" (`ai_connect`) needs no local model.
+        if model != crate::ai_connect::TRANSLATION_MODEL
+            && !snapshot.available_models.iter().any(|name| name == model)
+        {
             return Err("Choose an installed local model for translation.".into());
         }
     }
@@ -580,6 +625,36 @@ pub(crate) fn meeting_save_devices(
         output_device,
         microphone_device,
     })
+}
+
+/// Saves a saved meeting to Downloads as `markdown`, `text` or `audio` and
+/// returns the file's path. `offset_minutes` is the local offset from UTC.
+#[tauri::command(async)]
+pub(crate) fn meeting_export(
+    session_id: i64,
+    format: String,
+    offset_minutes: i32,
+    state: State<'_, MeetingTauriState>,
+) -> Result<String, String> {
+    let format = crate::meeting_export::ExportFormat::parse(&format)
+        .ok_or("Choose Markdown, text or audio.")?;
+    if session_id <= 0 {
+        return Err("Choose a saved session from the list.".into());
+    }
+    let directory = state
+        .store
+        .path()
+        .parent()
+        .ok_or("Settings directory unavailable.")?
+        .to_path_buf();
+    crate::meeting_export::export_session(&directory, session_id, format, offset_minutes)
+        .map(|path| path.display().to_string())
+}
+
+/// Shows a file Download saved, selected in File Explorer.
+#[tauri::command(async)]
+pub(crate) fn meeting_show_file(path: String) -> Result<(), String> {
+    crate::meeting_export::show_in_folder(std::path::Path::new(&path))
 }
 
 #[cfg(test)]

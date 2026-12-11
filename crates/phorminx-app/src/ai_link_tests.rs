@@ -95,6 +95,7 @@ fn start_kind(provider: AiProvider, cli: Arc<FakeCli>, kind: LinkKind) -> Harnes
             title: "Weekly sync".into(),
             store: store.clone(),
             timeout: Duration::from_secs(5),
+            connect: None,
         },
         cli,
         Box::new(move |output: LinkOutput| {
@@ -477,6 +478,64 @@ fn detection_prefers_path_then_the_newest_app_copy() {
 }
 
 #[test]
+fn detection_finds_a_cli_installed_with_winget() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("Local");
+    let packages = local.join("Microsoft/WinGet/Packages");
+    let codex = packages.join("OpenAI.Codex_Microsoft.Winget.Source_8wekyb3d8bbwe");
+    let claude = packages.join("Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe");
+    std::fs::create_dir_all(&codex).unwrap();
+    std::fs::create_dir_all(&claude).unwrap();
+    // The Codex package keeps the release's own file name.
+    std::fs::write(codex.join("codex-x86_64-pc-windows-msvc.exe"), b"").unwrap();
+    std::fs::write(claude.join("claude.exe"), b"").unwrap();
+    let dirs = SearchDirs {
+        path: vec![],
+        local_app_data: Some(local.clone()),
+        app_data: None,
+        home: None,
+    };
+    assert_eq!(
+        find_cli(AiProvider::Codex, &dirs),
+        Some(codex.join("codex-x86_64-pc-windows-msvc.exe"))
+    );
+    assert_eq!(
+        find_cli(AiProvider::Claude, &dirs),
+        Some(claude.join("claude.exe"))
+    );
+    // The Links folder comes first.
+    let links = local.join("Microsoft/WinGet/Links");
+    std::fs::create_dir_all(&links).unwrap();
+    std::fs::write(links.join("claude.exe"), b"").unwrap();
+    assert_eq!(
+        find_cli(AiProvider::Claude, &dirs),
+        Some(links.join("claude.exe"))
+    );
+}
+
+#[test]
+fn an_expired_sign_in_asks_to_sign_in_again() {
+    let cli = FakeCli::new(vec![RunOutcome::Finished {
+        success: false,
+        stdout: "Failed to authenticate. API Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth token has expired.\"}}".into(),
+        stderr: String::new(),
+    }]);
+    let harness = start(AiProvider::Claude, cli);
+    harness
+        .link
+        .send(LinkEvent::Transcript("Hello.".into()))
+        .unwrap();
+    assert_eq!(
+        next_result(&harness.outputs),
+        LinkOutput::Failed("Claude needs you to sign in again.".into())
+    );
+    assert_eq!(
+        crate::ai_setup::global().status(AiProvider::Claude),
+        Some(crate::ai_setup::CliState::Expired)
+    );
+}
+
+#[test]
 fn uuids_are_version_4() {
     let id = new_uuid().unwrap();
     assert_eq!(id.len(), 36);
@@ -597,6 +656,7 @@ fn real_cli_starts_and_resumes_a_thread() {
                 title: "Phorminx connection test".into(),
                 store: store.clone(),
                 timeout: RUN_TIMEOUT,
+                connect: None,
             },
             Arc::new(ProcessRunner),
             Box::new(move |output: LinkOutput| {

@@ -492,15 +492,7 @@ unsafe fn show_context_menu(hwnd: HWND, point: POINT) -> Option<TrayEvent> {
         unsafe { AppendMenuW(menu, MF_STRING, COMMAND_SETTINGS, w!("Settings...")) }.ok()?;
         unsafe { AppendMenuW(menu, MF_STRING, COMMAND_HISTORY, w!("History...")) }.ok()?;
         unsafe { AppendMenuW(menu, MF_STRING, COMMAND_LEXICON, w!("Personal lexicon...")) }.ok()?;
-        unsafe {
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                COMMAND_PROFILES,
-                w!("Application profiles..."),
-            )
-        }
-        .ok()?;
+        unsafe { AppendMenuW(menu, MF_STRING, COMMAND_PROFILES, w!("Per-app rules...")) }.ok()?;
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) }.ok()?;
         unsafe { AppendMenuW(menu, MF_STRING, COMMAND_QUIT, w!("Quit Phorminx")) }.ok()?;
         let _ = unsafe { SetForegroundWindow(hwnd) };

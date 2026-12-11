@@ -353,6 +353,11 @@
   document.addEventListener('visibilitychange', () => { void focus(); });
 
   window.phorminxMessages = {
+    /** Home opens a conversation: show Messages with this contact selected. */
+    open(contactId) {
+      if (typeof showRoute === 'function') showRoute('messages');
+      select(contactId);
+    },
     routeChanged(route) {
       visible = route === 'messages';
       if (visible) { void refresh().then(() => loadConversation(true)); }

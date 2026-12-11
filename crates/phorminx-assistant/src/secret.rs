@@ -61,6 +61,7 @@ impl ProtectedSecret {
 
 const ASSISTANT_ENTROPY: &[u8] = b"Phorminx/user-triggered-assistant/v1";
 const MESSAGING_IDENTITY_ENTROPY: &[u8] = b"Phorminx/messaging-identity/v1";
+const MEETING_RECORDING_ENTROPY: &[u8] = b"Phorminx/meeting-recording/v1";
 
 /// Account-bound DPAPI ciphertext of a binary secret such as a private key.
 /// Uses its own entropy tag, so it never decrypts as another secret kind.
@@ -99,6 +100,31 @@ impl ProtectedBytes {
             false,
             MESSAGING_IDENTITY_ENTROPY,
         )?))
+    }
+}
+impl ProtectedBytes {
+    /// Protects the key of one kept meeting recording.
+    pub fn protect_recording_key(plaintext: &[u8]) -> Result<Self, AssistantError> {
+        if plaintext.len() != 32 {
+            return Err(AssistantError::Credential);
+        }
+        Ok(Self {
+            ciphertext: transform(plaintext, true, MEETING_RECORDING_ENTROPY)?,
+        })
+    }
+    pub fn expose_recording_key(&self) -> Result<ExposedSecret, AssistantError> {
+        if self.ciphertext.is_empty() || self.ciphertext.len() > 65_536 {
+            return Err(AssistantError::Credential);
+        }
+        let plain = ExposedSecret(transform(
+            &self.ciphertext,
+            false,
+            MEETING_RECORDING_ENTROPY,
+        )?);
+        if plain.0.len() != 32 {
+            return Err(AssistantError::Credential);
+        }
+        Ok(plain)
     }
 }
 impl ExposedSecret {

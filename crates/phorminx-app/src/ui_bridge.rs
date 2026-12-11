@@ -523,6 +523,8 @@ pub struct UiHistoryItem {
     pub worker_queue_duration_ms: Option<u64>,
     pub release_to_insert_duration_ms: Option<u64>,
     pub warnings: Vec<String>,
+    /// The style that formatted the text, when one did and it was kept.
+    pub formatting_style: Option<FormattingStyle>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -860,6 +862,40 @@ impl UiBridge {
         }
     }
 
+    /// Saves a built-in prompt's shipped text as its newest version.
+    pub fn reset_prompt(&self, id: i64, now_ms: i64) -> Result<(), UiBridgeError> {
+        match self
+            .persistence
+            .prompts()
+            .reset_builtin(id, now_ms)
+            .map_err(prompt_error)?
+        {
+            true => {
+                crate::builtin_prompts::apply_formatting(&self.persistence);
+                Ok(())
+            }
+            false => Err(UiBridgeError::not_found("prompt")),
+        }
+    }
+
+    /// Applies edited built-in formatting texts to the next dictation.
+    pub fn apply_prompt_changes(&self) {
+        crate::builtin_prompts::apply_formatting(&self.persistence);
+    }
+
+    /// Every place each prompt is used, by id; see
+    /// [`crate::builtin_prompts::usages`].
+    pub fn prompt_usage_map(
+        &self,
+        assistant: Option<&phorminx_assistant::AssistantConfig>,
+    ) -> std::collections::HashMap<i64, Vec<String>> {
+        crate::builtin_prompts::usages(
+            &self.persistence,
+            self.settings.formatting.custom_instructions.as_deref(),
+            assistant,
+        )
+    }
+
     pub fn delete_prompt(&self, id: i64) -> Result<(), UiBridgeError> {
         self.persistence
             .prompts()
@@ -884,7 +920,7 @@ impl UiBridge {
             .as_deref()
             .is_some_and(|text| crate::prompts::refers_to(text, &prompt))
         {
-            usages.push("Dictation custom formatting".to_owned());
+            usages.push("Settings › Dictation › Custom".to_owned());
         }
         for profile in self
             .persistence
@@ -897,7 +933,7 @@ impl UiBridge {
                 .as_deref()
                 .is_some_and(|text| crate::prompts::refers_to(text, &prompt))
             {
-                usages.push(format!("Profile for {}", profile.executable.as_str()));
+                usages.push(format!("Per-app rules › {}", profile.executable.as_str()));
             }
         }
         Ok(usages)
@@ -1395,6 +1431,7 @@ fn history_item(summary: HistorySummary) -> UiHistoryItem {
         worker_queue_duration_ms: summary.timings.worker_queue_duration_ms,
         release_to_insert_duration_ms: summary.timings.release_to_insert_duration_ms,
         warnings: summary.warnings,
+        formatting_style: summary.terminal.formatting_style,
     }
 }
 
@@ -2438,14 +2475,14 @@ mod tests {
         }
         assert_eq!(
             test.bridge.prompt_usages(lists).unwrap(),
-            ["Dictation custom formatting", "Profile for code.exe"]
+            ["Settings › Dictation › Custom", "Per-app rules › code.exe"]
         );
         let prompt = test.bridge.prompts().unwrap().remove(0);
         assert_eq!(
             crate::prompts::assistant_usages(&config, &prompt),
             [
-                "Meeting assistant instructions",
-                "Action \u{201c}Notes\u{201d}"
+                "Settings › Meetings › Default instructions",
+                "Actions › Notes"
             ]
         );
 

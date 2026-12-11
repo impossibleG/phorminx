@@ -24,7 +24,7 @@ Original text is never replaced. Successful translations persist in an additive 
 
 ## AI link
 
-A meeting can be linked to its own Claude or ChatGPT conversation through the Claude Code or Codex CLI ([ADR-023](ADR-023-AI-LINK.md)). It is off by default and per meeting. While it is on, finished transcript text spoken after it was switched on goes to that conversation at the commentary interval, typed questions go there instead of the local assistant, and the meeting end asks for a summary. Local automatic commentary pauses meanwhile and otherwise remains local-only. Translation never uses the link.
+A meeting can be linked to its own Claude or ChatGPT conversation through the Claude Code or Codex CLI ([ADR-023](ADR-023-AI-LINK.md)). It is off by default and per meeting. While it is on, finished transcript text spoken after it was switched on goes to that conversation at the commentary interval, typed questions go there instead of the local assistant, and the meeting end asks for a summary. Local automatic commentary pauses meanwhile and otherwise remains local-only. Translation never uses a Claude or ChatGPT link; it can use **Your AI**, an AI the user connected to Phorminx's local endpoint, chosen as the translation model in Meeting settings ([ADR-024](ADR-024-CONNECT-ANY-AI.md)). Install and Sign in for the CLIs happen inside Phorminx, under the AI link picker; no terminal is needed.
 
 ## Verification
 

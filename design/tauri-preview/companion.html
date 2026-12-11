@@ -6,44 +6,98 @@
   <title>Phorminx · Live companion</title>
   <link rel="stylesheet" href="../meeting-showcase/styles.css">
   <link rel="stylesheet" href="companion.css">
+  <link rel="stylesheet" href="ai-setup.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
   <script src="meeting-items.js" defer></script>
+  <script src="companion-stream.js" defer></script>
+  <script src="ai-setup.js" defer></script>
   <script src="companion.js" defer></script>
 </head>
 <body>
   <div class="window-frame dark" id="window-frame" data-view="together" data-language="both">
-    <div class="companion">
-      <header class="utility-bar">
-        <div class="session-name"><small>MEETING</small><strong id="session-title">Untitled session</strong></div>
-        <span class="record-state"><i></i><span id="record-status">READY</span><em id="elapsed">00:00</em></span>
-        <div class="sources">
-          <button id="mic" type="button" aria-pressed="true"><i></i><span>Mic</span><em>on</em></button>
-          <button id="computer" type="button" aria-pressed="true"><i></i><span>Computer</span><em>on</em></button>
+    <div class="cmp">
+      <header class="cmp-head">
+        <div class="cmp-row">
+          <div class="cmp-name">
+            <div class="cmp-kicker"><span class="rec" id="record-dot"></span><span class="cmp-state"><span id="record-status">READY</span> <span class="cmp-elapsed" id="elapsed">00:00</span></span><span class="cmp-sending" id="ai-link-sending" hidden></span></div>
+            <strong class="cmp-title" id="session-title">Untitled session</strong>
+          </div>
+          <div class="cmp-actions">
+            <button type="button" class="cmp-icon source" id="mic" aria-pressed="true" aria-label="Microphone on" title="Microphone on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/><path class="slash" d="M3 3l18 18"/></svg></button>
+            <button type="button" class="cmp-icon source" id="computer" aria-pressed="true" aria-label="Computer sound on" title="Computer sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/><path class="slash" d="M3 3l18 18"/></svg></button>
+            <span class="cmp-sep" aria-hidden="true"></span>
+            <button type="button" class="cmp-icon" id="hide" aria-label="Hide companion" title="Hide companion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <button type="button" class="cmp-finish" id="finish">Finish</button>
+          </div>
         </div>
-        <div class="window-actions"><button type="button" id="items-toggle" aria-expanded="false" aria-controls="items-drawer">Items<em id="items-count"></em></button><button type="button" id="hide">Hide</button><button type="button" id="finish" class="finish">Finish</button></div>
+        <div class="cmp-row2">
+          <div class="cmp-tabs" role="tablist" aria-label="Companion view">
+            <button type="button" role="tab" data-room-tab="transcript" aria-selected="false">Transcript</button>
+            <button type="button" role="tab" data-room-tab="together" aria-selected="true" class="active">Together</button>
+            <button type="button" role="tab" data-room-tab="assistant" aria-selected="false">Assistant</button>
+          </div>
+          <div class="cmp-toolset">
+            <button type="button" class="cmp-icon wide" id="items-toggle" data-panel="items" aria-expanded="false" aria-controls="items-panel" aria-label="Important items" title="Important items"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg><span id="items-count"></span></button>
+            <button type="button" class="cmp-icon" id="commentary-toggle" data-panel="commentary" aria-expanded="false" aria-controls="commentary-panel" aria-label="Commentary" title="Commentary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg><i class="badge-dot" hidden></i></button>
+            <button type="button" class="cmp-icon" id="translation-toggle" data-panel="translation" aria-expanded="false" aria-controls="translation-panel" aria-label="Translation" title="Translation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><i class="badge-dot" hidden></i></button>
+          </div>
+        </div>
       </header>
-      <nav class="room-tabs" aria-label="Companion views">
-        <div class="view-choices"><button type="button" data-room-tab="transcript">Transcript</button><button type="button" data-room-tab="together" class="active">Together</button><button type="button" data-room-tab="assistant">Assistant</button></div>
-        <div class="nav-tools">
-          <div class="language-tabs" role="group" aria-label="Transcript language"><button type="button" data-language-choice="original">Original</button><button type="button" data-language-choice="both" class="active">Both</button><button type="button" data-language-choice="translation" id="translation-choice">Translation</button></div>
-          <div class="commentary-control translation-control" id="translation-control"><span>Translation<em id="translation-detail"></em></span><button type="button" id="translation" class="switch" role="switch" aria-checked="false" aria-label="Translation"><i></i></button></div>
-          <div class="commentary-control"><span>Commentary<em id="commentary-detail"></em></span><select id="commentary-style" aria-label="Commentary focus" title="What commentary focuses on"></select><select id="commentary-interval" aria-label="How often commentary runs" title="How often commentary runs"><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select><button type="button" id="commentary" class="switch" role="switch" aria-checked="false" aria-label="Commentary"><i></i></button></div>
-          <div class="commentary-control ai-link-control"><span>AI link<em id="ai-link-detail">Off</em></span><select id="ai-link" aria-label="AI link for this meeting" title="Link this meeting to its own Claude or ChatGPT thread. Off by default."><option value="off">Off</option><option value="claude">Claude</option><option value="codex">ChatGPT</option></select></div>
+
+      <main class="cmp-body">
+        <div class="cmp-stream" id="stream" role="log" aria-live="polite"></div>
+        <form class="cmp-ask" id="composer"><label class="sr-only" for="question">Ask about this meeting</label><input id="question" type="text" autocomplete="off" placeholder="Ask about this meeting…"><button type="submit">Ask</button></form>
+      </main>
+
+      <section class="cmp-panel" id="items-panel" role="dialog" aria-label="Important items" hidden>
+        <div class="cmp-panel-row"><strong>Important items</strong><span class="cmp-muted" id="items-summary"></span></div>
+        <div class="cmp-muted" id="items-plan"></div>
+        <ul class="cmp-items" id="items-list"></ul>
+        <form class="cmp-add" id="items-form"><label class="sr-only" for="items-text">Add an important item</label><input id="items-text" maxlength="500" placeholder="Add an important item…" autocomplete="off"><button type="submit">Add</button></form>
+      </section>
+
+      <section class="cmp-panel" id="commentary-panel" role="dialog" aria-label="Commentary" hidden>
+        <div class="cmp-panel-row"><strong>Commentary</strong><button type="button" id="commentary" class="cmp-switch" role="switch" aria-checked="false" aria-label="Commentary"><i></i></button></div>
+        <div class="cmp-label">WHO ANSWERS</div>
+        <div class="cmp-chips" id="ai-link-choices" role="radiogroup" aria-label="Who answers">
+          <button type="button" class="chip" role="radio" data-ai-link="off">This PC</button>
+          <button type="button" class="chip" role="radio" data-ai-link="claude">Claude</button>
+          <button type="button" class="chip" role="radio" data-ai-link="codex">ChatGPT</button>
+          <button type="button" class="chip" role="radio" data-ai-link="connected">Your AI</button>
         </div>
-      </nav>
-      <div class="ai-link-banner" id="ai-link-banner" role="status" hidden><i></i><span id="ai-link-banner-text"></span><button type="button" id="ai-link-off">Stop sending</button></div>
-      <aside class="items-drawer" id="items-drawer" aria-label="Important items" hidden><div class="items-drawer-head"><small>IMPORTANT ITEMS</small><span id="items-plan"></span></div><ul id="items-list" class="items-list"></ul><form id="items-form" class="items-form"><input id="items-text" maxlength="500" placeholder="Add an important item…" aria-label="Add an important item" autocomplete="off"><button type="submit">Add</button></form></aside>
-      <div class="room" id="room">
-        <section class="transcript-pane" aria-label="Transcript"><div class="transcript-scroll" id="transcript-scroll" role="log" aria-live="polite"></div></section>
-        <div class="divider" id="divider" role="separator" aria-label="Resize transcript and assistant" aria-orientation="vertical" tabindex="0" title="Drag to resize; double-click to reset"><span></span></div>
-        <section class="assistant-pane" aria-label="Assistant conversation">
-          <div class="conversation-scroll" id="conversation-scroll" role="log" aria-live="polite"></div>
-          <form class="composer" id="composer"><label class="sr-only" for="question">Ask about this meeting</label><div class="composer-field"><input id="question" type="text" autocomplete="off" placeholder="Ask about this meeting…"><button type="submit" aria-label="Send question">↗</button></div></form>
-        </section>
+        <p class="cmp-hint" id="ai-link-hint"></p>
+        <div class="ai-setup" id="ai-setup" role="status" hidden></div>
+        <div class="cmp-label">FOCUS</div>
+        <div class="cmp-chips" id="commentary-styles" role="radiogroup" aria-label="Commentary focus"></div>
+        <div class="cmp-label">HOW OFTEN</div>
+        <div class="cmp-seg" id="commentary-intervals" role="radiogroup" aria-label="How often commentary runs"></div>
+        <button type="button" class="cmp-stop" id="ai-link-off" hidden></button>
+      </section>
+
+      <section class="cmp-panel" id="translation-panel" role="dialog" aria-label="Translation" hidden>
+        <div class="cmp-panel-row"><strong>Translation</strong><button type="button" id="translation" class="cmp-switch" role="switch" aria-checked="false" aria-label="Translation"><i></i></button></div>
+        <div class="cmp-label">TRANSLATE INTO</div>
+        <div class="cmp-chips" id="translation-languages" role="radiogroup" aria-label="Translate into"></div>
+        <div class="cmp-label">SHOW</div>
+        <div class="cmp-seg" role="radiogroup" aria-label="Transcript language">
+          <button type="button" role="radio" data-language-choice="original">Original</button>
+          <button type="button" role="radio" data-language-choice="both" class="active">Both</button>
+          <button type="button" role="radio" data-language-choice="translation">Translation</button>
+        </div>
+        <p class="cmp-hint" id="translation-detail"></p>
+      </section>
+
+      <i class="cmp-caret" id="panel-caret" aria-hidden="true" hidden></i>
+
+      <div class="cmp-end" id="end-card" role="status" hidden>
+        <strong>Meeting saved</strong>
+        <span id="end-detail">Find it in Phorminx under Meetings › Saved sessions.</span>
+        <div class="cmp-progress" id="end-progress" hidden><i></i></div>
+        <span class="cmp-muted" id="end-percent" hidden></span>
+        <div class="cmp-end-actions"><button type="button" class="cmp-primary" id="end-open">Open in Phorminx</button><button type="button" class="cmp-ghost" id="end-close">Close companion</button></div>
       </div>
-      <div class="end-card" id="end-card" role="status" hidden><strong>Meeting saved</strong><span>Find it in Phorminx under Meetings › Saved sessions.</span><button type="button" id="end-close">Close companion</button></div>
-      <div class="status-strip" id="status-strip" role="status"></div>
+      <div class="cmp-msg" id="status-strip" role="status" hidden><div class="cmp-msg-text"><span id="status-text"></span><div class="cmp-msg-actions" id="status-actions" hidden><button type="button" class="cmp-msg-link" id="status-mute">Don't show again this meeting</button></div></div><button type="button" class="cmp-msg-x" id="status-dismiss" title="Dismiss" aria-label="Dismiss this message">×</button></div>
     </div>
   </div>
 </body>

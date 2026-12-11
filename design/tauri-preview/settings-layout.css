@@ -1,0 +1,131 @@
+/* Settings layout (0.2.10): the save bar, both shortcuts in General, the
+   lined-up Assistant card, Privacy's full-width cards, the Updates status
+   panel and the Models reminder. Loaded after product.css. */
+
+/* ---- Save bar: a thin full-width card under all the cards ---- */
+.settings-panel .save-bar{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0;padding:9px 10px 9px 18px;background:#171b1e;border:1px solid #30363b;min-height:0}
+.save-bar .save-state{display:flex;align-items:center;gap:9px;min-width:0;color:#a8adb0;font-size:11.5px}
+.save-bar .save-state i{display:none;width:8px;height:8px;border-radius:50%;background:#d6a25c;flex:none}
+.save-bar .save-state span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.save-bar[data-state="dirty"] .save-state{color:#e8e5dd}
+.save-bar[data-state="dirty"] .save-state i{display:inline-block}
+.save-bar[data-state="error"] .save-state{color:#f2c2be}
+.settings-panel .save-bar .primary{flex:none;background:#c69767;color:#0e1113;border-color:#c69767;font-weight:600;padding:8px 12px;font-size:11.5px}
+:root[data-theme="light"] .settings-panel .save-bar{background:#eae7e0;border-color:#b9b7b0}
+:root[data-theme="light"] .save-bar .save-state{color:#555b60}
+:root[data-theme="light"] .save-bar[data-state="dirty"] .save-state{color:#202326}
+:root[data-theme="light"] .save-bar .save-state i{background:#a8691f}
+:root[data-theme="light"] .save-bar[data-state="error"] .save-state{color:#9a2a22}
+:root[data-theme="light"] .settings-panel .save-bar .primary{background:#815026;border-color:#815026;color:#fff}
+
+/* ---- General: both shortcuts in one card ---- */
+.shortcuts-card .shortcut-field{display:flex;flex-direction:column;gap:7px}
+.settings-panel .shortcuts-card .shortcut-field>label{display:block;color:#a8adb0;font-size:11px}
+.shortcut-row{display:flex;gap:8px;align-items:stretch}
+.preferences-form .shortcut-row input{margin:0}
+.preferences-form .shortcut-row input{flex:1;width:auto;min-width:0}
+.shortcut-row button,.shortcut-row #capture-shortcut,.shortcut-row #capture-direct-shortcut{flex:none;margin:0;padding:0 12px;font-size:11.5px;white-space:nowrap}
+#direct-shortcut::placeholder{font-style:italic;color:#858c90;opacity:1}
+.shortcuts-card .card-rule{height:1px;margin:18px 0;border:0;background:#30363b}
+.settings-panel .shortcut-hint{margin:2px 0 0}
+:root[data-theme="light"] .settings-panel .shortcuts-card .shortcut-field>label{color:#555b60}
+/* Appearance: the Home layout choice sits under Theme. */
+.appearance-card .home-layout-field{display:flex;flex-direction:column;gap:7px;margin-top:18px;padding-top:16px;border-top:1px solid #30363b}
+.settings-panel .appearance-card .home-layout-field>label{display:block;color:#a8adb0;font-size:11px}
+:root[data-theme="light"] .appearance-card .home-layout-field{border-top-color:#b9b7b0}
+:root[data-theme="light"] .settings-panel .appearance-card .home-layout-field>label{color:#555b60}
+:root[data-theme="light"] .shortcuts-card .card-rule{background:#b9b7b0}
+:root[data-theme="light"] #direct-shortcut::placeholder{color:#6f767a}
+
+/* ---- Meetings: the Assistant header spans both columns, one label style ---- */
+.settings-panel .setting-card.assistant-card{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:20px;row-gap:12px;align-items:start}
+.assistant-card>small{grid-column:1/-1}
+.settings-panel .assistant-card .assistant-field{display:flex;flex-direction:column;gap:7px;min-width:0;padding:0}
+.settings-panel .assistant-card .assistant-field>label{display:block;color:#a8adb0;font-size:11px;font-weight:400}
+.settings-panel .assistant-card select{width:100%}
+.assistant-card .prompt-picker{min-height:96px}
+.settings-panel .assistant-card .assistant-hint{margin:0;color:#858c90;font-size:10.5px;line-height:1.5}
+:root[data-theme="light"] .settings-panel .assistant-card .assistant-field>label{color:#555b60}
+:root[data-theme="light"] .settings-panel .assistant-card .assistant-hint{color:#6f767a}
+
+/* ---- Privacy & search: full-width cards, about on the left ---- */
+#privacy-form{grid-template-columns:minmax(0,1fr)}
+.settings-panel .setting-card.split-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px;align-items:start}
+.split-card .split-about h2{margin:8px 0 6px}
+.split-card .split-about p{margin:0;font-size:12px;line-height:1.5;color:#a8adb0}
+.split-card .split-control{display:flex;flex-direction:column;gap:7px;padding-top:4px;min-width:0}
+.settings-panel .split-card .split-control>label:not(.check-row){display:block;color:#a8adb0;font-size:11px}
+.settings-panel .split-card .check-row{display:flex;color:#e8e5dd;font-size:12px}
+.settings-panel .split-card .check-hint{margin:-1px 0 0 23px}
+.labelled-rule{display:flex;align-items:center;gap:12px;margin:13px 0 9px;color:#858c90;font-size:9px;letter-spacing:.14em}
+.labelled-rule::before,.labelled-rule::after{content:"";height:1px;background:#30363b;flex:1}
+.labelled-rule::before{flex:0 0 14px}
+.moved-here{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:4px;background:#13171a;border:1px solid #30363b;color:#a8adb0;font-size:11.5px}
+.moved-here svg{flex:none}
+.moved-here span{min-width:0}
+main .moved-here button.link-button{margin-left:auto;flex:none;text-decoration:none;font-weight:600}
+:root[data-theme="light"] .split-card .split-about p,:root[data-theme="light"] .settings-panel .split-card .split-control>label:not(.check-row),:root[data-theme="light"] .moved-here{color:#555b60}
+:root[data-theme="light"] .settings-panel .split-card .check-row{color:#202326}
+:root[data-theme="light"] .labelled-rule{color:#6f767a}
+:root[data-theme="light"] .labelled-rule::before,:root[data-theme="light"] .labelled-rule::after{background:#b9b7b0}
+:root[data-theme="light"] .moved-here{background:#efece6;border-color:#b9b7b0}
+:root[data-theme="light"] main .moved-here button.link-button{color:#815026}
+
+/* ---- Updates: a status panel, not a form ---- */
+.update-status{--state:#7b8287;margin-top:22px;border:1px solid #30363b;background:#171b1e;border-radius:8px;overflow:hidden}
+.update-status[data-state="current"]{--state:#7d9d80}
+.update-status[data-state="ready"]{--state:#d6a25c}
+.update-status-main{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:22px;align-items:center;padding:28px 28px 26px}
+.update-bigdot{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--state) 20%,transparent)}
+.update-bigdot i{width:16px;height:16px;border-radius:50%;background:var(--state);box-shadow:0 0 0 5px color-mix(in srgb,var(--state) 25%,transparent)}
+.update-status[data-state="checking"] .update-bigdot i{width:18px;height:18px;background:transparent;box-shadow:none;border:2px solid var(--state);border-right-color:transparent;animation:update-spin 1s linear infinite}
+@keyframes update-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.update-status[data-state="checking"] .update-bigdot i{animation:none}}
+.update-version{font-size:28px;font-weight:400;letter-spacing:-.01em;color:#e8e5dd}
+.update-version b{font-weight:600}
+.update-state{margin-top:5px;font-size:13px;font-weight:600;color:var(--state)}
+.update-when{margin-top:6px;color:#a8adb0;font-size:11.5px;line-height:1.5}
+.update-status .update-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin:0}
+.update-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.update-buttons button{padding:8px 12px;font-size:11.5px}
+.update-buttons button[hidden]{display:none}
+.update-status .update-actions .primary{background:#c69767;color:#0e1113;border-color:#c69767;font-weight:600}
+main .update-actions button.link-button{font-size:11px}
+.update-delivery{padding:18px 28px 20px;background:#13171a;border-top:1px solid #30363b}
+.update-delivery-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.update-delivery-head small{font-size:9px;letter-spacing:.12em;color:#c69767}
+.update-delivery-head span{font-size:10.5px;color:#858c90}
+.update-delivery .switch-row{position:relative;display:flex;align-items:center;gap:12px;padding:7px 0;font-size:12px;color:#e8e5dd;cursor:pointer}
+.update-delivery .switch-row input{position:absolute;opacity:0;width:30px;height:17px;margin:0;cursor:pointer}
+.update-delivery .switch-row .switch{position:relative;width:30px;height:17px;border-radius:999px;background:#394046;flex:none;transition:background .2s}
+.update-delivery .switch-row .switch::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#e8e5dd;transition:left .2s}
+.update-delivery .switch-row input:checked+.switch{background:#c69767}
+.update-delivery .switch-row input:checked+.switch::after{left:15px;background:#fff}
+.update-delivery .switch-row input:focus-visible+.switch{outline:2px solid #c69767;outline-offset:2px}
+.update-delivery .switch-row input:disabled+.switch{opacity:.45}
+.update-delivery .switch-row:has(input:disabled){color:#858c90;cursor:default}
+.update-foot{margin:8px 0 0;color:#858c90;font-size:11px}
+.update-notice{margin:14px 0 0;color:#a8adb0;font-size:11.5px;line-height:1.5}
+.update-notice:empty{display:none}
+:root[data-theme="light"] .update-status{background:#eae7e0;border-color:#b9b7b0;--state:#8a8f93}
+:root[data-theme="light"] .update-status[data-state="current"]{--state:#4f7a55}
+:root[data-theme="light"] .update-status[data-state="ready"]{--state:#a8691f}
+:root[data-theme="light"] .update-version,:root[data-theme="light"] .update-delivery .switch-row{color:#202326}
+:root[data-theme="light"] .update-when,:root[data-theme="light"] .update-notice{color:#555b60}
+:root[data-theme="light"] .update-delivery{background:#efece6;border-color:#b9b7b0}
+:root[data-theme="light"] .update-delivery-head small{color:#b07a45}
+:root[data-theme="light"] .update-delivery-head span,:root[data-theme="light"] .update-foot,:root[data-theme="light"] .update-delivery .switch-row:has(input:disabled){color:#6f767a}
+:root[data-theme="light"] .update-delivery .switch-row .switch{background:#a5a39d}
+:root[data-theme="light"] .update-delivery .switch-row .switch::after{background:#f7f5f0}
+:root[data-theme="light"] .update-delivery .switch-row input:checked+.switch{background:#815026}
+:root[data-theme="light"] .update-status .update-actions .primary{background:#815026;border-color:#815026;color:#fff}
+
+/* ---- The Models reminder: fades on its own ---- */
+.settings-toast{position:fixed;left:50%;bottom:26px;z-index:80;display:flex;align-items:center;gap:14px;padding:11px 14px 11px 16px;background:#1d2225;border:1px solid #394046;border-radius:8px;box-shadow:0 14px 36px rgba(0,0,0,.5);color:#e8e5dd;font:12px "Segoe UI",Arial,sans-serif;white-space:nowrap;opacity:0;pointer-events:none;transform:translate(-50%,6px);transition:opacity .35s ease,transform .35s ease}
+.settings-toast.shown{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+.settings-toast.shown.fading{opacity:0;transition:opacity .9s ease}
+.settings-toast i{width:8px;height:8px;border-radius:50%;background:#d6a25c;flex:none}
+.settings-toast button.link-button{min-height:0;margin:0;padding:0;border:0;background:transparent;color:#c69767;font-size:12px;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+:root[data-theme="light"] .settings-toast{background:#f7f5f0;border-color:#a5a39d;color:#202326;box-shadow:0 14px 36px rgba(0,0,0,.16)}
+:root[data-theme="light"] .settings-toast i{background:#a8691f}
+:root[data-theme="light"] .settings-toast button.link-button{color:#815026}

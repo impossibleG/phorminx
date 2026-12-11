@@ -89,6 +89,26 @@ pub struct MeetingLine {
     pub end_sample: u64,
     pub text: String,
 }
+/// A line of the final transcript made after the meeting.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FinalLine {
+    pub start_sample: u64,
+    pub end_sample: u64,
+    /// `mic`, `system`, or empty for a single source.
+    pub source: String,
+    pub text: String,
+    /// What recognition heard, when the cleanup changed the line.
+    pub heard: Option<String>,
+}
+/// The final transcript being made for `session_id`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FinalProgress {
+    pub session_id: i64,
+    /// `running`, `done` or `failed`.
+    pub state: String,
+    pub percent: u8,
+    pub detail: String,
+}
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TranslationLine {
     pub start_sample: u64,
@@ -105,12 +125,20 @@ pub struct ChatLine {
     pub kind: String,
     pub context_text: String,
     pub context_samples: Option<(u64, u64)>,
+    /// Where in the transcript this line belongs (the committed sample when it
+    /// was added), so the companion can show it between transcript lines.
+    pub at_sample: Option<u64>,
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SavedMeeting {
     pub id: i64,
     pub title: String,
     pub source: String,
+    pub created_at_ms: i64,
+    /// How long the meeting ran.
+    pub seconds: u64,
+    /// The final transcript's state; empty when none was kept or made.
+    pub final_state: String,
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceSnapshot {
@@ -187,6 +215,20 @@ pub struct WorkspaceSnapshot {
     pub capture_action: Option<String>,
     pub capture_action_endpoint: String,
     pub search_notice: String,
+    /// The final transcript being made, or the last one made this run.
+    pub final_progress: Option<FinalProgress>,
+    /// The opened saved session's final transcript.
+    pub final_lines: Vec<FinalLine>,
+    /// `""` (none), `pending`, `running`, `done`, `failed` or `off`.
+    pub final_state: String,
+    pub final_detail: String,
+    /// The opened saved session's audio is kept and can be downloaded.
+    pub recording_kept: bool,
+    /// When that audio is deleted; None keeps it until the session is deleted.
+    pub recording_until_ms: Option<i64>,
+    /// The opened saved session's summary, and who wrote it.
+    pub summary: String,
+    pub summary_by: String,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorkspaceEvent {
@@ -242,6 +284,10 @@ pub enum WorkspaceEvent {
     Refresh,
     New,
     Select(i64),
+    /// Makes (or remakes) a saved session's final transcript from its recording.
+    MakeFinalTranscript(i64),
+    /// Deletes a saved session's kept audio; its transcripts stay.
+    DeleteRecording(i64),
     Delete(i64),
     Search(String),
     Start {
@@ -841,9 +887,13 @@ fn conversation_messages(
                     }
                     if line.role.eq_ignore_ascii_case("assistant") {
                         ui.label(
-                            RichText::new(if companion_style { "PHORMINX" } else { "ASSISTANT" })
-                                .size(11.0)
-                                .color(tokens.secondary_text),
+                            RichText::new(if companion_style {
+                                "PHORMINX"
+                            } else {
+                                "ASSISTANT"
+                            })
+                            .size(11.0)
+                            .color(tokens.secondary_text),
                         );
                         state.markdown.show(ui, index, &line.text);
                         if !matches!(line.status.as_str(), "complete" | "sent" | "") {
@@ -858,7 +908,12 @@ fn conversation_messages(
                             .fill(tokens.raised)
                             .inner_margin(egui::Margin::symmetric(12, 9))
                             .show(ui, |ui| {
-                                ui.label(RichText::new("YOU").size(10.0).strong().color(tokens.accent));
+                                ui.label(
+                                    RichText::new("YOU")
+                                        .size(10.0)
+                                        .strong()
+                                        .color(tokens.accent),
+                                );
                                 ui.label(&line.text);
                             });
                     } else {
@@ -1899,6 +1954,7 @@ mod tests {
                 id: 7,
                 title: "Requested session".into(),
                 source: "system".into(),
+                ..Default::default()
             }],
             title: "Requested session".into(),
             transcript: vec![MeetingLine {
@@ -1992,13 +2048,7 @@ mod tests {
         let both = rendered_text(&paint(&context, &mut state, &snapshot, &mut out, vec![]));
         assert!(both.contains("Traducao fixture") && both.contains("Original fixture"));
         out.clear();
-        click(
-            &context,
-            &mut state,
-            &snapshot,
-            &mut out,
-            "▪ Mic on",
-        );
+        click(&context, &mut state, &snapshot, &mut out, "▪ Mic on");
         assert_eq!(
             out.last(),
             Some(&ShellEvent::Workspace(
@@ -2008,13 +2058,7 @@ mod tests {
                 }
             ))
         );
-        click(
-            &context,
-            &mut state,
-            &snapshot,
-            &mut out,
-            "▪ Computer on",
-        );
+        click(&context, &mut state, &snapshot, &mut out, "▪ Computer on");
         assert_eq!(
             out.last(),
             Some(&ShellEvent::Workspace(
@@ -2139,12 +2183,15 @@ mod tests {
                 );
                 out.clear();
                 click(&context, &mut state, &snapshot, &mut out, "Send message");
-                assert!(matches!(
-                    out.as_slice(),
-                    [ShellEvent::Workspace(
-                        WorkspaceEvent::SendChatRequest { .. }
-                    )]
-                ), "unexpected events: {out:?}");
+                assert!(
+                    matches!(
+                        out.as_slice(),
+                        [ShellEvent::Workspace(
+                            WorkspaceEvent::SendChatRequest { .. }
+                        )]
+                    ),
+                    "unexpected events: {out:?}"
+                );
             }
         }
     }
@@ -2175,18 +2222,29 @@ mod tests {
         let text = rendered_text(&frame);
         assert!(!text.contains("VOICE, DISCIPLINED."));
         assert!(!text.contains("In your corner."));
-        let phrase = frame.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::epaint::Shape::Text(text) if text.galley.text() == "First live phrase" =>
-                Some(text.pos),
-            _ => None,
-        }).expect("transcript phrase is visible");
-        let send = frame.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::epaint::Shape::Text(text) if text.galley.text() == "↗" =>
-                Some(text.pos),
-            _ => None,
-        }).expect("assistant send control is visible");
+        let phrase = frame
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.text() == "First live phrase" => {
+                    Some(text.pos)
+                }
+                _ => None,
+            })
+            .expect("transcript phrase is visible");
+        let send = frame
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::epaint::Shape::Text(text) if text.galley.text() == "↗" => Some(text.pos),
+                _ => None,
+            })
+            .expect("assistant send control is visible");
         assert!(phrase.y < 170.0, "transcript starts too low: {phrase:?}");
-        assert!(send.x > 570.0 && send.y > 620.0, "composer is not anchored in the assistant pane: {send:?}");
+        assert!(
+            send.x > 570.0 && send.y > 620.0,
+            "composer is not anchored in the assistant pane: {send:?}"
+        );
     }
     #[test]
     fn long_multiline_composer_draft_keeps_send_control_reachable() {

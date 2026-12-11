@@ -46,9 +46,75 @@ computer, and only while the link is on.
 - Codex: the newest `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe` (the
   Codex app moves it on every update).
 
+- Either, installed with Windows Package Manager:
+  `%LOCALAPPDATA%\Microsoft\WinGet\Links\<exe>`, else the package folder
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\<package id>_*\` (the Codex
+  package keeps the release's file name `codex-x86_64-pc-windows-msvc.exe`).
+  A CLI that Phorminx just installed is found without a restart, although
+  Phorminx's own `PATH` is from before the install.
+
 Only `.exe` files count. An npm `.cmd` shim would have to run through
-`cmd.exe`, and the prompt never goes through a shell. The UI offers only the
-CLIs it found and says "(not installed)" for the others.
+`cmd.exe`, and the prompt never goes through a shell.
+
+### No terminal needed: status, Sign in and Install
+
+`crates/phorminx-app/src/ai_setup.rs` gives both pages one in-app setup
+(Tauri command `ai_link_setup`, panel `design/tauri-preview/ai-setup.js`).
+The user never types a command; every process below runs hidden
+(`CREATE_NO_WINDOW`), started by a click, with its arguments as a list.
+
+**Status** per provider: not installed, signed out, expired, ready (or
+unknown, which is treated like ready).
+
+- Claude: `claude auth status --json` (`{"loggedIn": false, ...}`, exit 1 when
+  signed out). When it is signed out, `claude auth status --text` tells an
+  expired login (`Login: Expired — log in again`) from none.
+- Codex: `codex login status` (`Logged in using ChatGPT`, exit 0, or
+  `Not logged in`, exit 1).
+- The status is cached. It is checked once when a page opens, again when the
+  AI link picker is opened (at most every few seconds), after a sign-in or
+  install, and a run that fails with an authentication error (for example
+  `OAuth token has expired`, `Failed to authenticate`, `Not logged in`,
+  `401 Unauthorized`) marks the provider expired at once. That run's error is
+  shown as "Claude needs you to sign in again." (or ChatGPT) with **Sign in**.
+
+The picker lists every provider with its state ("Claude (sign in)",
+"ChatGPT (not installed)"). Choosing one that is not ready does not link it
+yet: the panel under the picker shows **Install** or **Sign in**, and the
+choice is linked by itself once the sign-in finished.
+
+**Sign in** runs the CLI's own login: `claude auth login --claudeai` or
+`codex login`. Both open the default browser and exit when the sign-in is
+done (Codex listens on `localhost:1455` for the browser's answer). Phorminx
+shows "Finish signing in in your browser…" with **Cancel**, and the sign-in
+link the CLI printed (only links to claude.ai, claude.com, anthropic.com,
+openai.com or chatgpt.com) behind "Open the sign-in page again". Claude's
+login can ask for a code from the browser page; a small box sends a pasted
+code to the process's stdin. After 5 minutes, or on Cancel, only that process
+is stopped. When it exits, the status is checked again and the panel says
+"Signed in to Claude." or why not, with **Try again**. Phorminx never sees the
+account's password or tokens; the CLI stores them as it always does.
+
+**Install** when a CLI is missing. Before anything runs, the panel shows what
+will be installed and from where, with one **Install** confirm.
+
+- With Windows Package Manager (`winget.exe` on `PATH` or the
+  `%LOCALAPPDATA%\Microsoft\WindowsApps` alias): `winget install --id
+  Anthropic.ClaudeCode` (downloads from downloads.claude.ai) or `--id
+  OpenAI.Codex` (from github.com/openai/codex releases), with `--exact
+  --source winget --silent --disable-interactivity
+  --accept-package-agreements --accept-source-agreements`. Both are portable
+  per-user installs.
+- Without winget, Claude Code uses Anthropic's official installer,
+  `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+  "irm https://claude.ai/install.ps1 | iex"`, run hidden; it installs to
+  `%USERPROFILE%\.local\bin\claude.exe`. Codex has no official installer
+  without winget or npm, so Phorminx opens its official releases page.
+- The last line of the installer's output is shown as progress. After 15
+  minutes the installer is stopped. Then the CLI is detected again and the
+  panel offers **Sign in**.
+
+One sign-in or install runs at a time.
 
 ### One thread per item
 
@@ -133,6 +199,9 @@ suggestions still use the local assistant.
 
 ### Not included
 
+A third choice, Your AI, connects any AI the user already runs (including
+live translation): see [ADR-024](ADR-024-CONNECT-ANY-AI.md).
+
 Live translation stays local: a CLI turn takes seconds to start, too slow for
 phrase-by-phrase translation. The older egui shell (builds without
 `tauri-shell`) has no AI link control.
@@ -152,10 +221,21 @@ phrase-by-phrase translation. The older egui shell (builds without
 
 ## Verification
 
+`ai_setup_tests.rs` covers the status parsing of both CLIs (with the output
+the real CLIs printed), auth-error detection, the sign-in link filter, install
+plan selection (winget, the Claude script, the Codex page), and the sign-in
+and install lifecycles with a fake CLI: success, a pasted code reaching the
+process, cancel and timeout (only that process is stopped), a sign-in that
+exits still signed out, and an install that fails. The real spawner is tested
+with `cmd.exe` reading one typed line and `PING.EXE` stopped on cancel.
+`real_status_of_the_installed_clis` (ignored) prints the real status.
+
 `ai_link_tests.rs` drives the link with a fake CLI: session creation and
 resume for both CLIs, Codex event parsing, queueing during a run, `PASS`,
 timeout, a taken Claude session id, a missing CLI, stop and finish, prompt
-quoting, reply limits and detection paths. The real process runner is tested
+quoting, reply limits, detection paths (including winget's folders) and an
+expired sign-in turning into "Claude needs you to sign in again.". The real
+process runner is tested
 with Windows' own `sort.exe` (stdin to stdout) and `PING.EXE` (timeout kill).
 `meeting_workspace_tests.rs` covers off-by-default, only-new-text, questions,
 the meeting end, saved labels and switching off; the investigation assistant

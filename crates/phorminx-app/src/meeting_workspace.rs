@@ -5,6 +5,8 @@ use crate::{
         ProcessRunner, RUN_TIMEOUT, Runner,
     },
     meeting_audio::{MeetingAudioEvent, MeetingAudioService, MeetingAudioSource},
+    meeting_final::{FinalJob, FinalPlan},
+    meeting_recording,
     performance_runtime::{
         RuntimeActivityKind, RuntimeActivityLease, production_workload_coordinator,
     },
@@ -16,11 +18,14 @@ use phorminx_assistant::{
     execute_prepared_action, prepare_action, stream_chat,
 };
 use phorminx_ollama::{ClientTimeouts, OllamaClient, OllamaEndpoint};
-use phorminx_persistence::{MeetingMessageStatus, MeetingPlanDraft, Persistence};
+use phorminx_persistence::{
+    FinalTranscriptState, MeetingMessageStatus, MeetingPlanDraft, Persistence,
+};
 use phorminx_session::{AiRunTracker, MeetingCutoffs, MeetingSegment};
 use phorminx_ui::workspace::*;
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
+    path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -371,6 +376,13 @@ struct Host {
     auto_commentary_generation: Option<u64>,
     plan: Option<crate::meeting_prep::PlanContext>,
     ai: AiLinkState,
+    /// The final transcript being made; one at a time, never during a meeting.
+    final_job: Option<FinalJob>,
+    /// Meetings whose final transcript waits for its turn.
+    final_queue: VecDeque<i64>,
+    /// The recording folder of the meeting being captured.
+    recording_folder: Option<String>,
+    last_recording_sweep: Instant,
 }
 /// The meeting's AI link (ADR-023). Off unless the user switches it on for
 /// this meeting; while on, commentary ticks, questions and the meeting end go
@@ -389,6 +401,9 @@ struct AiLinkState {
     runner: Arc<dyn Runner>,
     /// Replies waiting for the local answer to finish before they are saved.
     unsaved: VecDeque<(i64, AiProvider, String)>,
+    /// The meeting whose end-of-meeting summary the link is writing; its
+    /// next reply becomes that saved session's Summary.
+    summary_for: Option<i64>,
     /// Test hook: use this program instead of the detected CLI.
     program: Option<std::path::PathBuf>,
 }
@@ -405,6 +420,7 @@ impl AiLinkState {
             store,
             runner: Arc::new(ProcessRunner),
             unsaved: VecDeque::new(),
+            summary_for: None,
             program: None,
         }
     }
@@ -423,6 +439,38 @@ impl DeliveryAttempt {
         self.action == *action && self.text == text
     }
 }
+/// Reads the assistant settings. A read that fails is tried again briefly (a
+/// save by another part of Phorminx may be replacing the file), and a final
+/// failure says exactly what went wrong, for the lifecycle log.
+fn load_assistant_config(
+    config_store: &ConfigStore,
+    path: &std::path::Path,
+) -> Result<phorminx_assistant::AssistantConfig, String> {
+    let mut last = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(150));
+        }
+        match config_store.load() {
+            Ok(config) => return Ok(config),
+            Err(error) => last = Some(error),
+        }
+    }
+    let error = last.map(|error| error.to_string()).unwrap_or_default();
+    let detail = match std::fs::read(path) {
+        Err(io) => format!("reading the file failed: {io}"),
+        Ok(bytes) => match serde_json::from_slice::<phorminx_assistant::AssistantConfig>(&bytes) {
+            Err(parse) => format!("the file is not valid: {parse}"),
+            Ok(config) => match config.validate() {
+                Err(invalid) => format!("a value is not allowed: {invalid:?}"),
+                Ok(()) => "the file reads fine on a second look".to_owned(),
+            },
+        },
+    };
+    Err(format!(
+        "the meeting assistant settings could not be read ({error} Detail: {detail})"
+    ))
+}
 impl Host {
     fn new(store: SettingsStore) -> Result<Self, String> {
         let directory = store
@@ -430,9 +478,7 @@ impl Host {
             .parent()
             .ok_or("Settings directory unavailable.")?;
         let config_store = ConfigStore::new(directory.join("assistant.json"));
-        let config = config_store
-            .load()
-            .map_err(|e| format!("the meeting assistant settings could not be read ({e})"))?;
+        let config = load_assistant_config(&config_store, &directory.join("assistant.json"))?;
         let db = Persistence::open_with_busy_timeout(
             directory.join("phorminx.db"),
             Duration::from_millis(50),
@@ -440,6 +486,7 @@ impl Host {
         .map_err(|_| "Meeting storage could not open.")?;
         let (job_tx, job_rx) = mpsc::sync_channel(64);
         let ai = AiLinkState::new(Some(LinkStore::new(directory)));
+        crate::ai_connect::global().attach_profile(directory);
         let mut host = Self {
             translation: None,
             store,
@@ -481,9 +528,15 @@ impl Host {
             auto_commentary_generation: None,
             plan: None,
             ai,
+            final_job: None,
+            final_queue: VecDeque::new(),
+            recording_folder: None,
+            last_recording_sweep: Instant::now(),
         };
         host.refresh_config();
         host.refresh_sessions()?;
+        host.sweep_recordings();
+        host.resume_final_transcripts();
         Ok(host)
     }
     fn run(&mut self, rx: mpsc::Receiver<Command>, shared: Arc<Mutex<WorkspaceSnapshot>>) {
@@ -561,6 +614,12 @@ impl Host {
             }
             self.save_ai_link_replies();
             self.poll_translations();
+            if !shutting_down {
+                self.poll_final_transcript();
+            }
+            if self.last_recording_sweep.elapsed() >= Duration::from_secs(300) {
+                self.sweep_recordings();
+            }
             if !shutting_down {
                 self.start_pending();
                 self.maybe_auto_comment();
@@ -705,12 +764,25 @@ impl Host {
                     store.remove(LinkKind::Meeting, id);
                 }
                 self.invalidate_meeting_memory();
+                if self
+                    .final_job
+                    .as_ref()
+                    .is_some_and(|job| job.session_id == id)
+                    && let Some(job) = self.final_job.take()
+                {
+                    job.stop();
+                    self.view.final_progress = None;
+                }
+                self.final_queue.retain(|queued| *queued != id);
                 self.db
                     .meetings()
                     .delete(id)
                     .map_err(|_| "The session could not be deleted.")?;
+                self.sweep_recordings();
                 self.refresh_sessions()
             }
+            WorkspaceEvent::MakeFinalTranscript(id) => self.make_final_transcript(id),
+            WorkspaceEvent::DeleteRecording(id) => self.delete_recording(id),
             WorkspaceEvent::Start {
                 source,
                 device,
@@ -760,7 +832,11 @@ impl Host {
                     return Ok(());
                 }
                 // A plan belongs to one meeting; a new meeting starts without it.
-                if self.plan.as_ref().is_some_and(|plan| plan.session_id.is_some()) {
+                if self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.session_id.is_some())
+                {
                     self.plan = None;
                     self.publish_plan();
                 }
@@ -780,7 +856,11 @@ impl Host {
                     false,
                 )?;
                 if let (Some(plan), Some(session)) = (self.plan.as_mut(), self.view.session_id)
-                    && self.db.meeting_plans().link_session(plan.id, session).is_ok()
+                    && self
+                        .db
+                        .meeting_plans()
+                        .link_session(plan.id, session)
+                        .is_ok()
                 {
                     plan.session_id = Some(session);
                 }
@@ -951,9 +1031,13 @@ impl Host {
                     self.translation = None;
                     self.view.translation_notice = "Translation is off.".into();
                 } else if self.audio.is_some() && !self.note_capture && self.translation.is_none() {
-                    match translation::Worker::start(
+                    match translation::Worker::start_with(
                         self.config.translation_language.clone(),
                         self.config.translation_model.clone(),
+                        crate::builtin_prompts::text(
+                            &self.db,
+                            crate::builtin_prompts::LIVE_TRANSLATION,
+                        ),
                     ) {
                         Ok(worker) => {
                             self.translation = Some(worker);
@@ -1133,6 +1217,15 @@ impl Host {
             self.loaded_session = false;
             self.view.saved_session = false;
         }
+        if selection.meeting_transcripts {
+            if let Some(job) = self.final_job.take() {
+                job.stop();
+            }
+            self.final_queue.clear();
+            self.view.final_progress = None;
+            self.clear_final_view();
+            self.sweep_recordings();
+        }
         self.refresh_sessions()?;
         self.view.notice="Selected saved data deleted. Unselected categories, models, settings and credentials were kept.".into();
         Ok(())
@@ -1174,6 +1267,7 @@ impl Host {
         self.view.capture_action = None;
         self.view.transcript_offset = 0;
         self.view.total_segments = 0;
+        self.clear_final_view();
         self.view.microphone_muted = false;
         self.view.computer_audio_muted = false;
         self.view.auto_commentary_enabled = false;
@@ -1181,7 +1275,11 @@ impl Host {
         self.auto_commentary_pending_cutoff = false;
         self.auto_commentary_generation = None;
         self.auto_commentary_last_attempt = Instant::now();
-        if self.plan.as_ref().is_some_and(|plan| plan.session_id.is_some()) {
+        if self
+            .plan
+            .as_ref()
+            .is_some_and(|plan| plan.session_id.is_some())
+        {
             self.plan = None;
             self.publish_plan();
         }
@@ -1222,6 +1320,27 @@ impl Host {
             .load()
             .map_err(|_| "Recording settings could not be loaded.")?;
         let mut recognition = settings.recognition;
+        // Settings › Models › "Meetings, live": the same as dictation unless
+        // another installed speech model is chosen.
+        match settings.meetings.live_speech.as_str() {
+            "" => {}
+            "instant" => recognition.mode = crate::settings::RecognitionMode::Instant,
+            id => {
+                let chosen = crate::model::pinned_models()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|spec| spec.id == id)
+                    .map(|spec| std::path::PathBuf::from("models").join(spec.file_name))
+                    .filter(|path| self.store.resolve_model_path(path).is_file());
+                if let Some(path) = chosen {
+                    recognition.mode = crate::settings::RecognitionMode::Accurate;
+                    recognition.model_path = path;
+                    recognition.accurate_model =
+                        crate::settings::AccurateModelVariant::from_manifest_id(id)
+                            .unwrap_or_default();
+                }
+            }
+        }
         recognition.model_path = self.store.resolve_model_path(&recognition.model_path);
         recognition.instant_model_path = self
             .store
@@ -1244,7 +1363,34 @@ impl Host {
             .path()
             .parent()
             .ok_or("Settings directory unavailable.")?;
-        let service = MeetingAudioService::start_with_devices(
+        // Settings › Meetings › After the meeting: the audio is kept, encrypted,
+        // for the final transcript or for download. Never while history is off.
+        let keep = &settings.meetings;
+        let record = !note
+            && settings.privacy.history_retention != HistoryRetention::Disabled
+            && (keep.final_transcript
+                || keep.keep_recording != crate::settings::RecordingRetention::AfterFinal);
+        let mut record_to = None;
+        if record {
+            match meeting_recording::new_folder_name().and_then(|name| {
+                let folder = meeting_recording::recordings_dir(directory).join(&name);
+                std::fs::create_dir_all(&folder)
+                    .map_err(|_| "The recording folder could not be created.".to_owned())?;
+                Ok((name, folder))
+            }) {
+                Ok((name, folder)) => {
+                    self.recording_folder = Some(name);
+                    record_to = Some(meeting_recording::RecordTo {
+                        folder,
+                        epoch: Instant::now(),
+                    });
+                }
+                Err(message) => {
+                    self.view.notice = format!("{message} The meeting is transcribed live only.");
+                }
+            }
+        }
+        let started = MeetingAudioService::start_with_devices(
             recognition,
             match source {
                 CaptureSource::SystemAudio => MeetingAudioSource::SystemAudio,
@@ -1259,7 +1405,17 @@ impl Host {
             },
             directory.join("meeting-scratch"),
             self.live_text_lock_in_secs(),
-        )?;
+            record_to,
+        );
+        let service = match started {
+            Ok(service) => service,
+            Err(message) => {
+                if let Some(name) = self.recording_folder.take() {
+                    let _ = meeting_recording::delete_folder(directory, &name);
+                }
+                return Err(message);
+            }
+        };
         self.view.title = if title.trim().is_empty() {
             "Untitled session".into()
         } else {
@@ -1284,6 +1440,32 @@ impl Host {
             ) {
                 Ok(id) => {
                     self.view.session_id = id;
+                    if let (Some(id), Some(folder)) = (id, self.recording_folder.as_deref()) {
+                        let now = now_ms();
+                        const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+                        let (keep_until, delete_after) = match keep.keep_recording {
+                            // Deleted once the final transcript is done.
+                            crate::settings::RecordingRetention::AfterFinal => (None, true),
+                            crate::settings::RecordingRetention::ThirtyDays => {
+                                (Some(now + 30 * DAY_MS), false)
+                            }
+                            crate::settings::RecordingRetention::UntilDeleted => (None, false),
+                        };
+                        if !matches!(
+                            self.db.meeting_final().start_recording(
+                                id,
+                                folder,
+                                now,
+                                keep_until,
+                                delete_after,
+                                keep.final_transcript,
+                            ),
+                            Ok(true)
+                        ) {
+                            self.view.notice =
+                                "Recording continues; the audio for the final transcript could not be kept.".into();
+                        }
+                    }
                     if source == CaptureSource::Both
                         && let Some(id) = id
                         && self.db.meetings().mark_dual_source(id).is_err()
@@ -1301,9 +1483,10 @@ impl Host {
         self.capture_lease = Some(lease);
         if !note && !self.config.translation_language.is_empty() && !self.config.translation_paused
         {
-            match translation::Worker::start(
+            match translation::Worker::start_with(
                 self.config.translation_language.clone(),
                 self.config.translation_model.clone(),
+                crate::builtin_prompts::text(&self.db, crate::builtin_prompts::LIVE_TRANSLATION),
             ) {
                 Ok(worker) => self.translation = Some(worker),
                 Err(message) => self.view.translation_notice = message,
@@ -1311,6 +1494,21 @@ impl Host {
         }
         self.audio = Some(service);
         self.view.capture = CaptureState::Starting;
+        if !note {
+            // Settings › Meetings › "Commentary every"; the companion can change
+            // it for this meeting only.
+            let seconds = settings.meetings.commentary_interval_secs;
+            if (AUTO_COMMENTARY_MIN_SECS..=AUTO_COMMENTARY_MAX_SECS).contains(&seconds) {
+                self.view.auto_commentary_interval_secs = seconds;
+            }
+            // Settings › Models › "Meeting assistant": an AI link answers from the start.
+            if !settings.meetings.assistant.is_empty()
+                && self.view.session_id.is_some()
+                && let Err(message) = self.set_ai_link(Some(settings.meetings.assistant.clone()))
+            {
+                self.view.ai_link_notice = message;
+            }
+        }
         Ok(())
     }
     fn audio_event(&mut self, event: MeetingAudioEvent) -> Result<(), String> {
@@ -1432,6 +1630,7 @@ impl Host {
             MeetingAudioEvent::Stopped { sample } => {
                 self.view.captured_samples = sample;
                 self.view.capture = CaptureState::Idle;
+                self.recording_ended();
                 self.end_ai_link_meeting();
                 if !self.view.ai_busy {
                     self.set_translation_manual_priority(false);
@@ -1471,6 +1670,7 @@ impl Host {
                 }
             }
             MeetingAudioEvent::Error { message } => {
+                self.recording_ended();
                 self.end_ai_link_meeting();
                 if !self.view.ai_busy {
                     self.set_translation_manual_priority(false);
@@ -1612,8 +1812,10 @@ impl Host {
                         id: s.id,
                         title: s.title,
                         source: s.source,
+                        ..Default::default()
                     })
                     .collect();
+                self.describe_sessions();
             }
             if update.titles_changed {
                 if let Some(id) = self.view.session_id
@@ -1736,7 +1938,18 @@ impl Host {
                 "Earlier in the meeting, for continuity:\n{earlier}\n\nNew since the last comment:\n{context}"
             )
         };
-        let prompt = crate::meeting_prep::commentary_prompt(&self.config.commentary_style);
+        let style = &self.config.commentary_style;
+        let prompt = if crate::meeting_prep::COMMENTARY_STYLES
+            .iter()
+            .any(|(key, _)| key == style)
+        {
+            crate::meeting_prep::commentary_prompt_with(&crate::builtin_prompts::text(
+                &self.db,
+                &crate::builtin_prompts::commentary_key(style),
+            ))
+        } else {
+            crate::meeting_prep::commentary_prompt(style)
+        };
         if context.len() + prompt.len() > CONTEXT_BYTES {
             return Err("Automatic commentary paused because this transcript portion exceeds the local context budget. It remains available for a manual question.".into());
         }
@@ -1753,6 +1966,7 @@ impl Host {
             text: String::new(),
             status: "waiting".into(),
             kind: "commentary".into(),
+            at_sample: Some(self.view.committed_samples),
             ..Default::default()
         });
         if self.view.messages.len() > VISIBLE_MESSAGES {
@@ -1851,7 +2065,7 @@ impl Host {
         {
             return Err("Add an API key for the selected provider. Nothing has been sent.".into());
         }
-        if text.len() + self.config.preset.len() > CONTEXT_BYTES {
+        if text.len() + self.resolved_preset().len() > CONTEXT_BYTES {
             return Err("This portion exceeds the chat context budget and remains unsent. Ask a shorter question or send a saved transcript page; recording continues.".into());
         }
         Ok(())
@@ -2176,6 +2390,7 @@ impl Host {
             context_text: context,
             context_samples: context_start.zip(cutoff),
             kind: String::new(),
+            at_sample: None,
         });
         let (mut messages, omitted) = build_context(&self.system_prompt(), &self.view.messages);
         if let Some(question) = self.view.messages.last() {
@@ -2393,8 +2608,7 @@ impl Host {
                         self.view.auto_commentary_notice =
                             "Listening. Nothing new worth a comment yet.".into();
                         if let Some(id) = session {
-                            completed =
-                                Some((id, String::new(), MeetingMessageStatus::Cancelled));
+                            completed = Some((id, String::new(), MeetingMessageStatus::Cancelled));
                         }
                     } else if let Some(line) = self.view.messages.last_mut() {
                         line.status = if result.is_ok() { "complete" } else { "failed" }.into();
@@ -2438,7 +2652,11 @@ impl Host {
                 self.view.delivery_busy = false;
                 self.view.notice = match result {
                     Ok(()) => {
-                        self.last_delivery = None;
+                        // Home's "Most used action" counts runs; only the
+                        // action's id and the time are kept, never the text.
+                        if let Some(attempt) = self.last_delivery.take() {
+                            let _ = self.db.home().record_action_run(&attempt.action.id, now_ms());
+                        }
                         "Note delivered.".into()
                     }
                     Err(message) => message,
@@ -2463,12 +2681,31 @@ impl Host {
                     id: s.id,
                     title: s.title,
                     source: s.source,
+                    ..Default::default()
                 })
                 .collect()
         } else {
             vec![]
         };
+        self.describe_sessions();
         Ok(())
+    }
+    /// Date, length and final transcript state for the saved session list.
+    fn describe_sessions(&mut self) {
+        let finals = self.db.meeting_final();
+        let meetings = self.db.meetings();
+        for session in &mut self.view.sessions {
+            if let Ok(Some(record)) = meetings.get(session.id) {
+                session.created_at_ms = record.created_at_ms;
+                session.seconds = record.committed_sample / 16_000;
+            }
+            session.final_state = finals
+                .recording(session.id)
+                .ok()
+                .flatten()
+                .map(|record| record.final_state.as_str().to_owned())
+                .unwrap_or_default();
+        }
     }
     fn open_session(&mut self, id: i64) -> Result<(), String> {
         let settings = self
@@ -2509,6 +2746,7 @@ impl Host {
         self.view.total_segments = record.next_sequence;
         self.loaded_session = true;
         self.view.saved_session = true;
+        self.load_final_view(id);
         self.transcript_page(record.next_sequence.saturating_sub(100))?;
         {
             let messages = self
@@ -2541,13 +2779,12 @@ impl Host {
                 }
                 self.view.messages.push(ChatLine {
                     role: if message.role == "user" {
-                        "You"
+                        "You".to_owned()
                     } else if let Some(provider) = link_reply {
                         provider.label()
                     } else {
-                        "Assistant"
-                    }
-                    .into(),
+                        "Assistant".to_owned()
+                    },
                     text,
                     status: if message.text_truncated {
                         "preview"
@@ -2571,6 +2808,7 @@ impl Host {
                     } else {
                         String::new()
                     },
+                    at_sample: None,
                 });
                 if self.view.messages.len() > VISIBLE_MESSAGES {
                     self.view.messages.remove(0);
@@ -2851,14 +3089,24 @@ impl Host {
     }
     /// Meeting instructions with prompt references replaced by the latest
     /// prompt text.
+    /// A preset whose prompt is missing or empty uses the built-in meeting
+    /// instructions. The rules about untrusted transcripts are always added.
     fn resolved_preset(&self) -> String {
-        crate::prompts::resolve_with(&self.db, &self.config.preset).text
+        let resolved = crate::prompts::resolve_with(&self.db, &self.config.preset).text;
+        let instructions = if resolved.trim().is_empty() {
+            crate::builtin_prompts::text(&self.db, crate::builtin_prompts::MEETING_INSTRUCTIONS)
+        } else {
+            resolved
+        };
+        crate::builtin_prompts::with_meeting_rules(&instructions)
     }
     /// Meeting instructions plus the plan's items and briefing.
     fn system_prompt(&self) -> String {
         let mut prompt = self.resolved_preset();
         if let Some(plan) = &self.plan {
-            prompt.push_str(&crate::meeting_prep::system_block(plan));
+            let mut plan = plan.clone();
+            plan.instructions = crate::prompts::resolve_with(&self.db, &plan.instructions).text;
+            prompt.push_str(&crate::meeting_prep::system_block(&plan));
         }
         prompt
     }
@@ -3041,13 +3289,14 @@ impl Host {
             }
             return Ok(());
         };
-        let provider = AiProvider::parse(&key).ok_or("Choose Claude or ChatGPT.")?;
+        let provider = AiProvider::parse(&key).ok_or("Choose Claude, ChatGPT or Your AI.")?;
         if self.note_capture {
             return Err("AI link is for meetings, not voice notes.".into());
         }
-        let id = self.view.session_id.ok_or(
-            "Start the meeting first (with meeting history on), then link it to Claude or ChatGPT.",
-        )?;
+        let id = self
+            .view
+            .session_id
+            .ok_or("Start the meeting first (with meeting history on), then link it to an AI.")?;
         let store = self
             .ai
             .store
@@ -3057,10 +3306,7 @@ impl Host {
         self.view.ai_link_available = available.keys();
         let program = match self.ai.program.clone() {
             Some(program) => program,
-            None => available
-                .get(provider)
-                .cloned()
-                .ok_or_else(|| provider.missing_message())?,
+            None => available.program(provider)?,
         };
         if self.ai.open().map(AiLink::provider) == Some(provider) && self.ai.session == Some(id) {
             return Ok(());
@@ -3084,6 +3330,7 @@ impl Host {
                 title: self.view.title.clone(),
                 store,
                 timeout: RUN_TIMEOUT,
+                connect: None,
             },
             Arc::clone(&self.ai.runner),
             Box::new(move |output: LinkOutput| {
@@ -3135,6 +3382,7 @@ impl Host {
         let label = link.provider().label();
         self.view.ai_link_notice = match link.send(LinkEvent::MeetingEnded { transcript }) {
             Ok(()) => {
+                self.ai.summary_for = self.ai.session;
                 format!("Meeting ended. {label} is writing the summary; nothing else is sent.")
             }
             Err(error) => error,
@@ -3212,6 +3460,7 @@ impl Host {
             context_text: context,
             context_samples: context_start.zip(cutoff),
             kind: String::new(),
+            at_sample: None,
         });
         if self.view.messages.len() > VISIBLE_MESSAGES {
             self.view
@@ -3249,16 +3498,26 @@ impl Host {
                 };
                 if self.view.session_id == Some(session) {
                     self.view.messages.push(ChatLine {
-                        role: label.into(),
+                        role: label.clone(),
                         text: text.clone(),
                         status: "complete".into(),
                         kind: "ai-link".into(),
+                        at_sample: Some(self.view.committed_samples),
                         ..Default::default()
                     });
                     if self.view.messages.len() > VISIBLE_MESSAGES {
                         self.view
                             .messages
                             .drain(..self.view.messages.len() - VISIBLE_MESSAGES);
+                    }
+                }
+                if self.ai.summary_for == Some(session) {
+                    self.ai.summary_for = None;
+                    if self.view.history_enabled {
+                        let _ = self.db.meeting_final().set_summary(session, &text, &label);
+                        if self.view.saved_session && self.view.session_id == Some(session) {
+                            self.load_final_view(session);
+                        }
                     }
                 }
                 if self.view.history_enabled {
@@ -3298,6 +3557,368 @@ impl Host {
             }
         }
     }
+}
+/// The kept recording and the final transcript made from it (see
+/// `meeting_recording` and `meeting_final`).
+impl Host {
+    fn settings_dir(&self) -> Option<PathBuf> {
+        self.store.path().parent().map(std::path::Path::to_path_buf)
+    }
+
+    /// Deletes audio past its keep-until time and folders no meeting refers to.
+    fn sweep_recordings(&mut self) {
+        self.last_recording_sweep = Instant::now();
+        let Some(directory) = self.settings_dir() else {
+            return;
+        };
+        // Never delete anything when the list of kept recordings is unknown.
+        let Ok(records) = self.db.meeting_final().recordings() else {
+            return;
+        };
+        let now = now_ms();
+        let mut keep: HashSet<String> = self.recording_folder.iter().cloned().collect();
+        for record in records {
+            if record.folder.is_empty() {
+                continue;
+            }
+            let busy = self
+                .final_job
+                .as_ref()
+                .is_some_and(|job| job.session_id == record.session_id);
+            if !busy && record.keep_until_ms.is_some_and(|until| until <= now) {
+                if meeting_recording::delete_folder(&directory, &record.folder).is_ok() {
+                    let _ = self.db.meeting_final().forget_audio(record.session_id);
+                }
+                continue;
+            }
+            keep.insert(record.folder);
+        }
+        meeting_recording::sweep(&directory, &keep);
+    }
+
+    /// Final transcripts left unfinished when Phorminx last closed carry on.
+    fn resume_final_transcripts(&mut self) {
+        if let Ok(records) = self.db.meeting_final().recordings() {
+            for record in records {
+                if !record.folder.is_empty()
+                    && matches!(
+                        record.final_state,
+                        FinalTranscriptState::Pending | FinalTranscriptState::Running
+                    )
+                {
+                    self.final_queue.push_back(record.session_id);
+                }
+            }
+        }
+    }
+
+    /// The meeting's capture ended: its final transcript joins the queue.
+    fn recording_ended(&mut self) {
+        if self.recording_folder.take().is_none() || self.note_capture {
+            return;
+        }
+        let Some(id) = self.view.session_id else {
+            return;
+        };
+        if let Ok(Some(record)) = self.db.meeting_final().recording(id)
+            && record.final_state == FinalTranscriptState::Pending
+            && !record.folder.is_empty()
+            && !self.final_queue.contains(&id)
+        {
+            self.final_queue.push_back(id);
+        }
+    }
+
+    fn poll_final_transcript(&mut self) {
+        if let Some(job) = &self.final_job {
+            let progress = job.progress();
+            self.view.final_progress = Some(FinalProgress {
+                session_id: progress.session_id,
+                state: progress.state.to_owned(),
+                percent: progress.percent,
+                detail: progress.detail,
+            });
+            if job.is_finished() {
+                let id = job.session_id;
+                self.final_job = None;
+                if self.view.saved_session && self.view.session_id == Some(id) {
+                    self.load_final_view(id);
+                }
+                self.describe_sessions();
+            }
+        }
+        while self.final_job.is_none() {
+            let Some(id) = self.final_queue.pop_front() else {
+                break;
+            };
+            match self.final_plan(id) {
+                Ok(Some(plan)) => match FinalJob::start(plan) {
+                    Ok(job) => {
+                        self.final_job = Some(job);
+                        self.describe_sessions();
+                    }
+                    Err(message) => self.final_failed(id, message),
+                },
+                Ok(None) => {}
+                Err(message) => self.final_failed(id, message),
+            }
+        }
+    }
+
+    fn final_failed(&mut self, id: i64, message: String) {
+        let _ = self
+            .db
+            .meeting_final()
+            .set_final_state(id, FinalTranscriptState::Failed, &message);
+        self.view.final_progress = Some(FinalProgress {
+            session_id: id,
+            state: "failed".into(),
+            percent: 0,
+            detail: message,
+        });
+        if self.view.saved_session && self.view.session_id == Some(id) {
+            self.load_final_view(id);
+        }
+    }
+
+    /// Everything the worker needs, from Settings › Models and › Meetings.
+    fn final_plan(&self, id: i64) -> Result<Option<FinalPlan>, String> {
+        let Some(record) = self
+            .db
+            .meeting_final()
+            .recording(id)
+            .map_err(|_| "Meeting storage could not be read.")?
+        else {
+            return Ok(None);
+        };
+        if record.folder.is_empty() {
+            return Ok(None);
+        }
+        let directory = self
+            .settings_dir()
+            .ok_or("Settings directory unavailable.")?;
+        let settings = self
+            .store
+            .load()
+            .map_err(|_| "Settings could not be loaded.")?;
+        let chosen = settings.meetings.final_model.clone();
+        let spec = crate::model::pinned_models()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|spec| spec.id == chosen)
+            .ok_or("Choose a speech model for the final transcript in Settings › Models.")?;
+        let model_path = self
+            .store
+            .resolve_model_path(&PathBuf::from("models").join(&spec.file_name));
+        let backend = match settings.recognition.accurate_backend {
+            crate::settings::AccurateBackendPreference::Auto => {
+                phorminx_whisper::WhisperBackendPreference::Auto
+            }
+            crate::settings::AccurateBackendPreference::Cpu => {
+                phorminx_whisper::WhisperBackendPreference::Cpu
+            }
+            crate::settings::AccurateBackendPreference::Vulkan => {
+                phorminx_whisper::WhisperBackendPreference::Vulkan
+            }
+        };
+        let words: Vec<String> = self
+            .db
+            .lexicon()
+            .list()
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .filter(|entry| entry.entry.enabled)
+                    .map(|entry| entry.entry.canonical)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let cleanup_model = settings
+            .meetings
+            .fix_unclear_words
+            .then(|| {
+                if settings.meetings.cleanup_model.is_empty() {
+                    settings.formatting.ollama_model.clone()
+                } else {
+                    Some(settings.meetings.cleanup_model.clone())
+                }
+            })
+            .flatten()
+            .filter(|model| !model.trim().is_empty());
+        Ok(Some(FinalPlan {
+            session_id: id,
+            db_path: directory.join("phorminx.db"),
+            settings_dir: directory,
+            folder: record.folder,
+            model_path,
+            model_label: speech_model_label(&spec.id),
+            backend,
+            language: settings
+                .recognition
+                .language
+                .split('-')
+                .next()
+                .unwrap_or("en")
+                .to_owned(),
+            vocabulary_hint: phorminx_whisper::vocabulary_hint(words.iter().map(String::as_str)),
+            words,
+            cleanup_model,
+            // The Meeting assistant (Settings › Models) writes the summary. When
+            // it is an AI link, the link wrote it when the meeting ended.
+            summary_model: (settings.meetings.assistant.is_empty()
+                && self.config.provider.kind == ProviderKind::Ollama)
+                .then(|| self.config.provider.model.trim().to_owned())
+                .filter(|model| !model.is_empty()),
+            delete_audio_after: record.delete_after_final,
+        }))
+    }
+
+    fn make_final_transcript(&mut self, id: i64) -> Result<(), String> {
+        if self
+            .final_job
+            .as_ref()
+            .is_some_and(|job| job.session_id == id)
+        {
+            return Ok(());
+        }
+        let record = self
+            .db
+            .meeting_final()
+            .recording(id)
+            .map_err(|_| "Meeting storage could not be read.")?;
+        if record
+            .as_ref()
+            .is_none_or(|record| record.folder.is_empty())
+        {
+            return Err(
+                "This meeting's recording is no longer kept, so its final transcript cannot be made."
+                    .into(),
+            );
+        }
+        let _ = self
+            .db
+            .meeting_final()
+            .set_final_state(id, FinalTranscriptState::Pending, "");
+        self.final_queue.retain(|queued| *queued != id);
+        self.final_queue.push_front(id);
+        self.view.final_progress = Some(FinalProgress {
+            session_id: id,
+            state: "running".into(),
+            percent: 0,
+            detail: "Waiting to start".into(),
+        });
+        self.load_final_view(id);
+        Ok(())
+    }
+
+    fn delete_recording(&mut self, id: i64) -> Result<(), String> {
+        if self
+            .final_job
+            .as_ref()
+            .is_some_and(|job| job.session_id == id)
+            && let Some(job) = self.final_job.take()
+        {
+            job.stop();
+            self.view.final_progress = None;
+        }
+        self.final_queue.retain(|queued| *queued != id);
+        let directory = self
+            .settings_dir()
+            .ok_or("Settings directory unavailable.")?;
+        if let Some(record) = self
+            .db
+            .meeting_final()
+            .recording(id)
+            .map_err(|_| "Meeting storage could not be read.")?
+        {
+            meeting_recording::delete_folder(&directory, &record.folder)?;
+            self.db
+                .meeting_final()
+                .forget_audio(id)
+                .map_err(|_| "Meeting storage could not be updated.")?;
+            if matches!(
+                record.final_state,
+                FinalTranscriptState::Pending | FinalTranscriptState::Running
+            ) {
+                let _ = self.db.meeting_final().set_final_state(
+                    id,
+                    FinalTranscriptState::Off,
+                    "The recording was deleted before the final transcript was made.",
+                );
+            }
+        }
+        self.view.notice = "The meeting's audio was deleted. Its transcripts were kept.".into();
+        if self.view.session_id == Some(id) {
+            self.load_final_view(id);
+        }
+        Ok(())
+    }
+
+    fn clear_final_view(&mut self) {
+        self.view.final_lines.clear();
+        self.view.final_state.clear();
+        self.view.final_detail.clear();
+        self.view.recording_kept = false;
+        self.view.recording_until_ms = None;
+        self.view.summary.clear();
+        self.view.summary_by.clear();
+    }
+
+    /// The opened saved session's final transcript and kept audio.
+    fn load_final_view(&mut self, id: i64) {
+        self.clear_final_view();
+        let finals = self.db.meeting_final();
+        if let Ok(Some((summary, by))) = finals.summary(id) {
+            self.view.summary = summary;
+            self.view.summary_by = by;
+        }
+        let Ok(Some(record)) = finals.recording(id) else {
+            return;
+        };
+        self.view.final_state = record.final_state.as_str().to_owned();
+        self.view.final_detail = record.final_detail.clone();
+        self.view.recording_kept = !record.folder.is_empty()
+            && self.settings_dir().is_some_and(|directory| {
+                meeting_recording::folder_path(&directory, &record.folder)
+                    .is_some_and(|folder| !meeting_recording::files(&folder).is_empty())
+            });
+        self.view.recording_until_ms = record.keep_until_ms.filter(|_| !record.delete_after_final);
+        let mut lines = Vec::new();
+        while lines.len() < MAX_FINAL_LINES {
+            let Ok(page) = finals.segments(id, lines.len() as u64, 500) else {
+                break;
+            };
+            let full = page.len() == 500;
+            lines.extend(page.into_iter().map(|line| FinalLine {
+                start_sample: line.start_sample,
+                end_sample: line.end_sample,
+                source: line.source,
+                text: line.text,
+                heard: line.heard,
+            }));
+            if !full {
+                break;
+            }
+        }
+        self.view.final_lines = lines;
+    }
+}
+
+/// A final transcript longer than this (many hours) shows its beginning;
+/// Download has all of it.
+const MAX_FINAL_LINES: usize = 5_000;
+
+/// The name Settings › Models shows for a speech model.
+pub(crate) fn speech_model_label(id: &str) -> String {
+    match id {
+        "whisper-large-v3-turbo-q8-0" => "Whisper Large Turbo",
+        "whisper-base-en-f16" => "Whisper Base English",
+        "whisper-base-multilingual-f16" => "Whisper Base",
+        "whisper-tiny-en-f16" => "Whisper Tiny English",
+        "whisper-tiny-multilingual-f16" => "Whisper Tiny",
+        other => other,
+    }
+    .to_owned()
 }
 fn plan_error(error: &phorminx_persistence::PersistenceError) -> String {
     match error {

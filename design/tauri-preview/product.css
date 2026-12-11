@@ -8,7 +8,7 @@
 :root[data-theme="light"] .side p,:root[data-theme="light"] .system-row .system-message,:root[data-theme="light"] .recent-row time,:root[data-theme="light"] .setting-card p{color:#555b60}
 :root[data-theme="light"] .page-head,:root[data-theme="light"] .system-row,:root[data-theme="light"] .section-head,:root[data-theme="light"] .recent-row,:root[data-theme="light"] .meeting-tabs{border-color:#b9b7b0}
 :root[data-theme="light"] .shortcut-display,:root[data-theme="light"] .record-list,:root[data-theme="light"] .session-list,:root[data-theme="light"] .pane,:root[data-theme="light"] .saved-detail,:root[data-theme="light"] .record-detail{background:#f7f5f0;color:#202326}
-:root[data-theme="light"] .history-layout,:root[data-theme="light"] .live-grid,:root[data-theme="light"] .saved-grid,:root[data-theme="light"] .single-list{background:#b9b7b0;border-color:#b9b7b0}
+:root[data-theme="light"] .history-layout,:root[data-theme="light"] .live-grid,:root[data-theme="light"] .saved-grid{background:#b9b7b0;border-color:#b9b7b0}:root[data-theme="light"] .single-list{border-color:#b9b7b0}
 :root[data-theme="light"] .line,:root[data-theme="light"] .pane h2,:root[data-theme="light"] .pane-head,:root[data-theme="light"] .record-list button,:root[data-theme="light"] .record-list .record-row,:root[data-theme="light"] .session-list button{border-color:#b9b7b0}
 :root[data-theme="light"] button:not(.side button),:root[data-theme="light"] input,:root[data-theme="light"] select{background:#f7f5f0;color:#202326;border-color:#a5a39d}
 :root[data-theme="light"] .meeting-tabs button,:root[data-theme="light"] .section-head button{background:transparent;border-color:transparent}
@@ -236,3 +236,288 @@ main :is(.page,.record-list,.record-detail,.scroll-content,.session-list,.recent
 :root[data-theme="light"] .meeting-saved{background:#e6efe6;border-color:#5f8a63}:root[data-theme="light"] .meeting-saved strong{color:#3f6b44}
 @media(prefers-reduced-motion:reduce){.meeting-state::before{animation:none!important}}
 .head-actions button:disabled{opacity:.5;cursor:default}
+/* Settings › Dictation / Meetings / Models and the Models page */
+.settings-intro{margin:18px 0 0;font-size:12px;color:#a8adb0}
+main button.link-button{border:0;background:none;padding:0;color:#c69767;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px;min-height:0;height:auto}
+main button.link-button:hover{color:#e0b88d}
+.settings-panel .model-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 10px;font-size:11px;color:#a8adb0}
+.settings-panel .model-summary span{grid-column:1/-1}
+.settings-panel .model-summary strong{font-size:12px;font-weight:550;color:#e8e5dd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings-panel .model-summary button{padding:5px 12px;font-size:11px}
+.settings-panel .setting-hint.tight{margin:-6px 0 0 26px}
+.settings-panel .setting-card.wide{grid-column:span 2}
+.moved-note{grid-column:1/-1;margin:0;border:1px dashed #485055;border-radius:6px;padding:10px 14px;font-size:11.5px;line-height:1.5;color:#a8adb0}
+.moved-note strong{color:#e8e5dd;font-weight:550}
+.page-head .back-link,.page-head .head-button{border:1px solid #485055;border-radius:6px;background:transparent;color:#e8e5dd;padding:8px 14px;font-size:12px;cursor:pointer}
+.page-head .back-link[hidden]{display:none}
+.page-head .back-link:hover,.page-head .head-button:hover{border-color:#c69767}
+.model-entry button.quiet{background:transparent;color:#a8adb0}
+#settings-models .ai-setup{margin-top:-4px}
+:root[data-theme="light"] .settings-intro,:root[data-theme="light"] .moved-note,:root[data-theme="light"] .settings-panel .model-summary{color:#555b60}
+:root[data-theme="light"] .settings-panel .model-summary strong,:root[data-theme="light"] .moved-note strong,:root[data-theme="light"] .page-head .back-link,:root[data-theme="light"] .page-head .head-button{color:#202326}
+:root[data-theme="light"] main button.link-button{color:#8a5a2b}
+@media(max-width:1000px){.settings-panel .setting-card.wide{grid-column:1/-1}}
+/* Meetings › Live while a meeting runs: the companion has it, this page
+   shows a status card, the latest lines and three short summaries. */
+.items-bar[hidden]{display:none}
+.live-status{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:18px;padding:18px 20px;border:1px solid #30363b;border-left:3px solid #e5484d;border-radius:6px;background:#171b1e;flex:none}
+.live-status[hidden],.live-latest[hidden],.live-cards[hidden],.live-idle[hidden]{display:none}
+.live-status small{color:#e5484d;font-size:9px;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.live-status h2{font-size:18px;font-weight:500;margin:6px 0 6px}
+.live-status p{margin:0;color:#a8adb0;font-size:12px}
+.live-status-actions{display:flex;gap:8px;flex:none}
+.live-status-actions .primary{background:#c69767;color:#0e1113;border-color:#c69767}
+.live-idle{margin:18px 0 0;color:#a8adb0;font-size:12px;line-height:1.5}
+.live-latest{margin-top:16px;padding:14px 20px;border:1px solid #30363b;border-radius:6px;background:#101416;flex:none}
+.live-latest>small{color:#858c90;font-size:9px;letter-spacing:.12em}
+.latest-lines{margin-top:8px}
+.latest-line{display:grid;grid-template-columns:62px 52px minmax(0,1fr);gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid #23292d;font-size:12.5px;line-height:1.5}
+.latest-line:first-child{border-top:0}
+.latest-line time{color:#858c90;font:10px ui-monospace,Consolas,monospace}
+.latest-line .latest-who{font-size:11px;color:#858c90}.latest-line .latest-who.microphone{color:#8fb593}.latest-line .latest-who.computer{color:#c69767}
+.latest-line p{margin:0}
+.latest-line.provisional p{color:#858c90;font-style:italic}
+.latest-empty{margin:8px 0 0;color:#858c90;font-size:12px}
+.live-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px;flex:none}
+.live-card{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid #30363b;border-radius:6px;background:#171b1e;font-size:11.5px;color:#a8adb0;min-width:0}
+.live-card small{color:#c69767;font-size:9px;letter-spacing:.12em}
+.live-card strong{color:#e8e5dd;font-size:13px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-progress{height:4px;border-radius:2px;background:#30363b;overflow:hidden;margin-top:6px}.live-progress[hidden]{display:none}.live-progress i{display:block;height:4px;width:0;background:#c69767;transition:width .4s}
+@media(max-width:900px){.live-cards{grid-template-columns:1fr}.live-status{flex-direction:column;align-items:flex-start}}
+:root[data-theme="light"] .live-status,:root[data-theme="light"] .live-card{background:#eae7e0;border-color:#b9b7b0}
+:root[data-theme="light"] .live-latest{background:#f7f5f0;border-color:#b9b7b0}
+:root[data-theme="light"] .live-card strong{color:#202326}
+:root[data-theme="light"] .live-status p,:root[data-theme="light"] .live-idle,:root[data-theme="light"] .live-card{color:#555b60}
+/* Meetings › Saved sessions: list with date and transcript state; detail
+   with Download, the final transcript note and Final / As heard live tabs. */
+.session-list button{display:flex;flex-direction:column;gap:3px}
+.session-list button strong{font-weight:500;font-size:12.5px}
+.session-list button .session-when{margin:0;color:#858c90;font-size:10px}
+.session-list button .session-status{margin:0;font-size:10px;color:#858c90}
+.session-list button .session-status.done{color:#8fb593}
+.session-list button .session-status.pending,.session-list button .session-status.running{color:#c69767}
+.session-list button .session-status.failed{color:#e5484d}
+.saved-detail{position:relative}
+.saved-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 17px 12px;border-bottom:1px solid #30363b}
+.saved-head h2{padding:0;border:0;font-size:14px}
+.saved-heading{min-width:0}
+.saved-when{display:block;margin-top:4px;color:#858c90;font-size:11px}
+.saved-actions{position:relative;flex:none}
+.saved-actions[hidden],.saved-menu[hidden],.saved-note[hidden],.saved-tabs[hidden],.saved-footnote[hidden],.saved-toast[hidden]{display:none}
+.saved-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:270px;display:flex;flex-direction:column;padding:6px;background:#1d2225;border:1px solid #394046;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+main .saved-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:transparent;border-radius:5px;padding:9px 10px;text-align:left}
+main .saved-menu button:hover:not(:disabled){background:#262c30}
+main .saved-menu button:disabled{opacity:.45;cursor:default}
+.saved-menu strong{font-weight:550;font-size:12px}
+.saved-menu small{color:#858c90;font-size:10.5px}
+.saved-note{margin:12px 17px 0;padding:10px 12px;border:1px solid #30363b;border-left:3px solid #8fb593;border-radius:5px;background:#151a1c;color:#a8adb0;font-size:11.5px;line-height:1.5}
+.saved-note.failed{border-left-color:#e5484d}
+.saved-note .live-progress{margin-top:8px}
+.saved-tabs{display:flex;gap:20px;margin:10px 17px 0;border-bottom:1px solid #30363b}
+main .saved-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:#a8adb0;padding:8px 0;font-size:11px}
+main .saved-tabs button.active{border-bottom-color:#c69767;color:#e8e5dd}
+main .saved-tabs button[hidden]{display:none}
+.saved-lines{padding-top:6px}
+.saved-line{display:grid;grid-template-columns:62px 52px minmax(0,1fr);gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid #23292d;font-size:12.5px;line-height:1.55}
+.saved-line time{color:#858c90;font:10px ui-monospace,Consolas,monospace}
+.saved-who{font-size:11px;color:#858c90}.saved-who.microphone{color:#8fb593}.saved-who.computer{color:#c69767}
+.saved-line p{margin:0}
+.fixed-word{text-decoration:underline dashed #c69767;text-underline-offset:3px;cursor:help}
+.saved-empty{color:#858c90;font-size:12px}
+.saved-footnote{margin:0;padding:8px 17px 12px;color:#858c90;font-size:10.5px;border-top:1px solid #30363b}
+.saved-toast{position:absolute;left:17px;right:17px;bottom:14px;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #7d9d80;border-radius:6px;background:#1a2220;font-size:11.5px;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.saved-toast.failed{border-color:#e5484d;background:#241a1b}
+.saved-toast span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main .saved-toast #saved-export-close{border:0;background:transparent;color:#a8adb0;font-size:15px;padding:0 4px}
+main .saved-toast [hidden]{display:none}
+:root[data-theme="light"] .saved-menu{background:#f7f5f0;border-color:#b9b7b0}
+:root[data-theme="light"] main .saved-menu button:hover:not(:disabled){background:#eae7e0}
+:root[data-theme="light"] .saved-note{background:#eae7e0;border-color:#b9b7b0;color:#555b60}
+:root[data-theme="light"] .saved-head,:root[data-theme="light"] .saved-tabs,:root[data-theme="light"] .saved-footnote{border-color:#b9b7b0}
+:root[data-theme="light"] .saved-line{border-color:#d8d5ce}
+:root[data-theme="light"] main .saved-tabs button.active{color:#202326}
+:root[data-theme="light"] .saved-toast{background:#eef3ec}
+.saved-note p{margin:0}.saved-note p+p{margin-top:4px}.saved-note p[hidden]{display:none}
+
+/* Approved mockup, screen 1: one panel with the status and the latest lines,
+   a red dot next to Meetings in the sidebar while recording. */
+.nav-dot.recording{background:#d26a5c}
+.live-status{border-left:1px solid #30363b;border-radius:8px;padding:28px 32px;background:#151a1d}
+.live-kicker{display:flex;align-items:center;gap:10px;font-size:12px;color:#a8adb0;font-variant-numeric:tabular-nums}
+.live-rec{width:10px;height:10px;border-radius:5px;background:#d26a5c;flex:none}
+.live-status h2{font-size:26px;font-weight:400;margin:8px 0}
+.live-status p{font-size:13px}
+.live-status-actions{gap:12px}
+.live-status-actions button{padding:13px 22px;font-size:14px;border-radius:6px}
+.live-status-actions .primary{font-weight:600}
+.live-status:not([hidden])~.live-latest{margin-top:0;border-top:0;border-radius:0 0 8px 8px;background:#151a1d;padding:0 32px 24px}
+.live-status:not([hidden])~.live-latest::before{content:"";display:block;border-top:1px solid #30363b;margin-bottom:18px}
+.live-status:not([hidden]):has(~.live-latest:not([hidden])){border-bottom:0;border-radius:8px 8px 0 0;padding-bottom:22px}
+:root[data-theme="light"] .live-status:not([hidden])~.live-latest{background:#eae7e0}
+:root[data-theme="light"] .live-kicker{color:#555b60}
+
+/* Approved mockup, screen 4: search sits above the list, a running final
+   transcript shows a thin bar in its row. */
+.saved-list-col{display:flex;flex-direction:column;min-height:0;background:#111517}
+.saved-list-col .session-list{flex:1;min-height:0}
+.saved-search{padding:12px;flex:none}
+.saved-search input{width:100%;box-sizing:border-box;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:6px;padding:9px 10px;font-size:12px}
+.session-progress{display:block;width:100%;height:3px;margin-top:3px;background:#30363b;border-radius:2px}
+.session-progress i{display:block;height:3px;background:#c69767;border-radius:2px}
+:root[data-theme="light"] .saved-list-col,:root[data-theme="light"] .saved-search input{background:#f7f5f0;color:#22282c;border-color:#b9b7b0}
+@media(min-width:821px){.saved-grid{grid-template-columns:300px minmax(0,1fr)}}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Approved mockup, screens 5 to 7. */
+.range-ends{display:flex;justify-content:space-between;font-size:11px;color:#a8adb0;margin-top:4px}
+.settings-panel input[type=range]{accent-color:#c69767;padding:0;border:0;background:transparent}
+.stack-label{display:block;font-size:12px;margin:6px 0}
+.moved-note .moved-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.moved-note .moved-chips span{background:#1a2023;border:1px solid #394046;border-radius:14px;padding:5px 11px}
+.memory-row{display:flex;align-items:center;gap:20px}
+.memory-row>div:first-child{flex:1}
+.memory-row .setting-hint{margin:4px 0 0}
+:root[data-theme="light"] .moved-note .moved-chips span{background:#eae7e0;border-color:#b9b7b0}
+
+/* Approved mockup, screen 8: Models page as a table. */
+.models-find{display:flex;gap:10px;align-items:center}
+.models-find input{width:260px;background:#101416;color:#e8e5dd;border:1px solid #394046;border-radius:6px;padding:10px 12px;font-size:13px}
+#models>.model-filters{margin-top:18px}
+.model-table{margin-top:16px;border:1px solid #30363b;border-radius:8px;overflow:hidden;flex:none}
+.model-table-head,.model-row{display:grid;grid-template-columns:minmax(0,2fr) 90px minmax(0,2fr) 110px;gap:16px;align-items:center;padding:12px 18px}
+.model-table-head{font-size:10px;letter-spacing:.12em;color:#858c90;border-bottom:1px solid #30363b}
+.model-table .model-registry-list{display:block;margin:0}
+.model-row{border:0;border-bottom:1px solid #30363b;border-radius:0;margin:0;background:transparent}
+.model-row:last-child{border-bottom:0}
+.model-row .model-entry-head{display:flex;flex-direction:column;gap:3px}
+.model-row .model-entry-head small{color:#a8adb0;font-size:11px}
+.model-row .model-size,.model-muted{font-size:12px;color:#a8adb0}
+.model-row .model-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.model-row>button{justify-self:start}
+.models-footer{margin-top:12px}
+:root[data-theme="light"] .models-find input{background:#f7f5f0;color:#22282c;border-color:#b9b7b0}
+/* Approved mockup, screen 4: the final-transcript line is a green box with a
+   dot, the version tabs are a segmented control, Download is the main button. */
+.saved-note{display:flex;flex-direction:column;gap:4px;max-width:560px;border:1px solid #33463a;border-radius:6px;background:#17201b;padding:10px 14px 10px 34px;font-size:12px;color:#e8e5dd;position:relative}
+.saved-note::before{content:"";position:absolute;left:14px;top:15px;width:8px;height:8px;border-radius:4px;background:#7d9d80}
+.saved-note p{margin:0}
+.saved-note.failed{border-color:#5a3533;background:#201717}
+.saved-note.failed::before{background:#d26a5c}
+.saved-tabs{gap:4px;border:0;background:#1a2023;border-radius:6px;padding:3px;width:fit-content}
+.saved-tabs button{border:0;border-radius:4px;padding:7px 14px;font-size:12px}
+.saved-tabs button.active{background:#2a3135;color:#e8e5dd}
+#saved-download{background:#c69767;color:#0e1113;border:0;border-radius:6px;padding:9px 16px;font-size:13px;font-weight:600}
+.saved-actions{display:flex;gap:8px}
+.saved-when{font-size:12px;color:#a8adb0}
+:root[data-theme="light"] .saved-note{background:#e4ece5;border-color:#b5c9b8;color:#22282c}
+:root[data-theme="light"] .saved-tabs{background:#e4e1da}
+:root[data-theme="light"] .saved-tabs button.active{background:#f7f5f0;color:#202326}
+
+/* Saved sessions › Ask about it: a floating panel like Download. */
+#saved-ask{background:transparent;color:inherit;border:1px solid #485055;border-radius:6px;padding:9px 14px;font-size:13px}
+.saved-ask-panel{width:380px;gap:8px;padding:10px}
+.saved-ask-panel[hidden]{display:none}
+.saved-ask-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.saved-ask-list[hidden]{display:none}
+.saved-ask-entry small{display:block;color:#858c90;font-size:10px;letter-spacing:.1em;margin-bottom:3px}
+.saved-ask-entry.question .markdown{color:#c3c7c9}
+.saved-ask-form{display:flex;gap:6px}
+.saved-ask-form input{flex:1;min-width:0}
+main .saved-menu .saved-ask-form button{flex-direction:row;align-items:center;background:#c69767;color:#0e1113;font-weight:600;padding:7px 12px}
+:root[data-theme="light"] #saved-ask{border-color:#b9b7b0}
+
+/* Settings › Meetings: SAVING inside the Translation card; Commentary every and Save beside the instructions. */
+.card-sub{display:block;margin-top:6px}
+.assistant-card{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px}
+.assistant-card .provider-fields{display:flex;flex-direction:column;gap:6px}
+.assistant-side{display:flex;flex-direction:column;gap:12px;padding-top:20px}
+.assistant-side label{display:flex;flex-direction:column;gap:6px}
+.assistant-side button{align-self:flex-start}
+
+/* Models page table: rows keep the four columns of the head. */
+.model-table .model-row>*{grid-column:auto;grid-row:auto}
+.model-table .model-row>button{justify-self:start}
+
+/* Settings › Meetings: the Assistant card spans the page. */
+.settings-panel .setting-card.assistant-card{grid-column:1/-1}
+
+/* Settings › Models: two cards of label | list rows, then Memory use with Save. */
+#models-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+#models-form .setting-card h2{margin:2px 0 10px}
+#models-form .setting-form{gap:0}
+.settings-panel #models-form .setting-form>label{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:12px;border-top:1px solid #30363b;padding:12px 0;font-size:13px;color:inherit}
+#models-form .memory-row{grid-column:1/-1;min-height:0;padding-top:16px;padding-bottom:16px}
+#models-form .memory-row select{width:260px}
+#models-form .memory-row strong{font-weight:500;font-size:13px}
+:root[data-theme="light"] .settings-panel #models-form .setting-form>label{border-color:#b9b7b0}
+@media(max-width:1000px){#models-form{grid-template-columns:1fr}}
+
+/* Settings › Dictation: model line under a divider, Change as a link. */
+.settings-panel .model-summary{border-top:1px solid #30363b;padding-top:12px;margin-top:2px}
+.settings-panel .model-summary button{border:0;background:transparent;color:#c69767;text-decoration:underline;padding:0}
+:root[data-theme="light"] .settings-panel .model-summary{border-color:#b9b7b0}
+:root[data-theme="light"] .settings-panel .model-summary button{color:#815026}
+
+/* Saved sessions: list rows, heading, segmented tabs and the summary, as in the mockup. */
+main .session-list button{border:0;border-bottom:1px solid #30363b;border-left:2px solid transparent;border-radius:0;background:transparent;padding:14px 17px}
+main .session-list button.active{border-left-color:#c69767;background:#22282c}
+.saved-heading #saved-title{font-size:20px;font-weight:450;padding:0;border:0;margin:0 0 4px}
+main .saved-tabs button{border:0;border-radius:4px;background:transparent;color:#a8adb0;padding:7px 14px;font-size:12px}
+main .saved-tabs button.active{background:#2a3135;color:#e8e5dd}
+.saved-summary{font-size:13px;line-height:1.6}
+.saved-summary h1,.saved-summary h2,.saved-summary h3{font-size:13px;font-weight:600;padding:0;border:0;margin:14px 0 5px}
+.saved-summary>:first-child,.saved-summary>:first-child>:first-child{margin-top:0}
+.saved-ask-entry .markdown{font-size:12.5px;line-height:1.5}
+.saved-ask-entry.question .markdown{color:inherit;font-weight:500}
+:root[data-theme="light"] main .session-list button{border-bottom-color:#b9b7b0}
+:root[data-theme="light"] main .session-list button.active{background:#eae7e0;border-left-color:#815026}
+:root[data-theme="light"] .saved-tabs{background:#eae7e0}
+:root[data-theme="light"] main .saved-tabs button{color:#555b60}
+:root[data-theme="light"] main .saved-tabs button.active{background:#f7f5f0;color:#202326}
+.saved-head{border-bottom:0;padding:22px 26px 10px}
+.saved-detail .saved-note{margin-left:26px;margin-right:26px}
+.saved-detail .saved-tabs{margin-left:26px}
+.saved-detail #saved-final,.saved-detail #saved-transcript,.saved-detail #saved-summary{padding-left:26px;padding-right:26px}
+.saved-detail .saved-footnote{padding-left:26px}
+.saved-line{grid-template-columns:72px 76px minmax(0,1fr);border-bottom:0;font-size:13.5px;padding:8px 0}
+.saved-lines .saved-footnote{border-top:0;padding:10px 0 0}
+.assistant-card .assistant-side.setting-form{display:flex;flex-direction:column;gap:12px;grid-template-columns:none}
+#models-form .memory-row .primary,.assistant-side .primary{background:#c69767;color:#0e1113;border-color:#c69767;font-weight:600;padding:9px 18px;font-size:12px}
+:root[data-theme="light"] #models-form .memory-row .primary,:root[data-theme="light"] .assistant-side .primary{background:#815026;color:#fff;border-color:#815026}
+/* Sidebar Stop: a faded power icon pinned to the bottom. */
+.side .app-stop{margin-top:auto;align-self:flex-start;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-left:0;background:transparent;color:#858c90;opacity:.4;border-radius:4px}
+.side .app-stop:hover,.side .app-stop:focus-visible,.side .app-stop[aria-expanded="true"]{opacity:.85;background:transparent;color:#a8adb0}
+.app-stop-panel{position:fixed;z-index:40;width:250px;padding:14px 16px;border:1px solid #394046;border-radius:6px;background:#171b1e;color:#e8e5dd;box-shadow:0 12px 40px #0008;font-size:12px}
+.app-stop-panel[hidden]{display:none}
+.app-stop-panel strong{font-weight:600}
+.app-stop-panel p{margin:6px 0 12px;color:#a8adb0;line-height:1.5}
+.app-stop-confirm{width:min(420px,calc(100vw - 36px));border:1px solid #485055;border-radius:5px;background:#171b1e;color:#e8e5dd;padding:25px;box-shadow:0 18px 65px #0008}
+.app-stop-confirm::backdrop{background:#0009}
+.app-stop-confirm small{color:#c69767;letter-spacing:.12em;font-size:9px}
+.app-stop-confirm h2{font-size:20px;font-weight:500;margin:8px 0 10px}
+.app-stop-confirm p{font-size:12px;line-height:1.5;color:#a8adb0}
+.reinstall-card{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:16px}
+.reinstall-card h2{margin-bottom:8px}
+.reinstall-card p{max-width:66ch;margin:0}
+.reinstall-card button{flex:none}
+:root[data-theme="light"] .side .app-stop{color:#51565a}
+:root[data-theme="light"] .app-stop-panel,:root[data-theme="light"] .app-stop-confirm{background:#eae7e0;color:#202326;border-color:#b9b7b0}
+:root[data-theme="light"] .app-stop-panel p,:root[data-theme="light"] .app-stop-confirm p{color:#555b60}
+:root[data-theme="light"] .app-stop-confirm .dialog-actions .primary{background:#815026;border-color:#815026;color:#fff}
+.repair-progress{height:5px;margin-top:8px;border-radius:3px;background:#2a3034;overflow:hidden}
+.repair-progress[hidden]{display:none}
+.repair-progress span{display:block;height:100%;width:0;background:#c69767;transition:width .3s}
+:root[data-theme="light"] .repair-progress{background:#d8d5ce}
+:root[data-theme="light"] .repair-progress span{background:#815026}
+
+/* Layout round 3 chrome, as drawn in the approved mockup: a tighter sidebar so
+   every entry fits in the window, and one page-header size for every page. */
+.side{gap:2px;padding-bottom:18px}
+.side-group{margin:13px 12px 5px}
+.page-head > div:first-child{font-size:12px}
+:root .page-head .primary{font-size:12px;padding:9px 13px;font-weight:600;border-radius:4px}
+main .meeting-tabs{gap:26px;margin-top:20px}
+main .meeting-tabs > button{min-height:0;padding:12px 2px 11px;font-size:11.5px;margin-bottom:-1px}
+.topbar #status{font-size:11px}
+.side .app-stop{margin-left:10px;width:30px;height:30px;opacity:.6}
+:root[data-theme="light"] .side .app-stop{color:#72777b}

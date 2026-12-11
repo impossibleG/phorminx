@@ -7,7 +7,9 @@
   <link rel="stylesheet" href="preview.css">
   <link rel="stylesheet" href="product.css">
   <link rel="stylesheet" href="instruction-field.css">
+  <link rel="stylesheet" href="prompt-picker.css">
   <link rel="stylesheet" href="investigations.css">
+  <link rel="stylesheet" href="ai-setup.css">
   <link rel="stylesheet" href="benchmarks.css">
   <link rel="stylesheet" href="action-wizard.css">
   <link rel="stylesheet" href="reinstall.css">
@@ -15,20 +17,33 @@
   <link rel="stylesheet" href="integrations.css">
   <link rel="stylesheet" href="launcher.css">
   <link rel="stylesheet" href="meetings.css">
+  <link rel="stylesheet" href="lists.css">
+  <script src="lists.js" defer></script>
+  <link rel="stylesheet" href="settings-layout.css">
+  <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="prompts-page.css">
+  <link rel="stylesheet" href="messages-compose.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
   <script src="meeting-items.js" defer></script>
   <script src="benchmarks.js" defer></script>
   <script src="model-picker.js" defer></script>
+  <script src="ai-setup.js" defer></script>
+  <script src="saved-session.js" defer></script>
   <script src="preview.js" defer></script>
   <script src="instruction-field.js" defer></script>
+  <script src="prompt-picker.js" defer></script>
   <script src="action-wizard.js" defer></script>
+  <script src="settings-layout.js" defer></script>
+  <script src="home.js" defer></script>
   <script src="product.js" defer></script>
   <script src="prompts.js" defer></script>
   <script src="investigation-model.js" defer></script>
   <script src="investigations.js" defer></script>
   <script src="messages.js" defer></script>
+  <script src="messages-compose.js" defer></script>
   <script src="reinstall.js" defer></script>
+  <script src="app-stop.js" defer></script>
   <script src="keep-awake.js" defer></script>
   <script src="integrations.js" defer></script>
   <script src="launcher-tree-model.js" defer></script>
@@ -42,7 +57,7 @@
       <nav class="side" aria-label="Phorminx sections">
         <button class="active" type="button" data-route="home">Home</button>
         <span class="side-group" aria-hidden="true">WORK</span>
-        <button type="button" data-route="live">Meetings</button>
+        <button type="button" data-route="live">Meetings<span id="meetings-badge" class="nav-dot recording" title="Recording" aria-label="Recording" hidden></span></button>
         <button type="button" data-route="actions">Actions</button>
         <button type="button" data-route="messages">Messages<span id="messages-badge" class="nav-badge" hidden></span></button>
         <button type="button" data-route="investigations">Investigations</button>
@@ -50,96 +65,105 @@
         <span class="side-group" aria-hidden="true">YOUR WORDS</span>
         <button type="button" data-route="history">History</button>
         <button type="button" data-route="lexicon">Lexicon</button>
-        <button type="button" data-route="profiles">Profiles</button>
+        <button type="button" data-route="prompts">Prompts</button>
         <span class="side-group" aria-hidden="true">SETTINGS</span>
         <button type="button" data-route="settings">Settings</button>
-        <button type="button" data-route="prompts">Prompts</button>
         <button type="button" data-route="launcher">Launcher</button>
         <button type="button" data-route="integrations">Integrations</button>
-        <button type="button" data-route="models">Models</button>
-        <button type="button" data-route="benchmarks">Benchmarks</button>
+        <button type="button" data-route="models">Models &amp; Benchmarks</button>
         <button type="button" data-route="setup">Setup &amp; repair</button>
         <button type="button" data-route="feedback">Feedback</button>
-        <p>LOCAL ONLY</p>
-        <button type="button" id="reinstall-open" class="reinstall-open">Reinstall Phorminx</button>
+        <button type="button" id="app-stop" class="app-stop" title="Stop Phorminx" aria-label="Stop Phorminx" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-stop-panel"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
       </nav>
       <main>
-        <section id="home" class="page">
-          <div class="page-head"><div><small>THE INSTRUMENT</small><h1 id="home-title">Ready when you are.</h1></div><button id="test-dictation" type="button" class="primary">Test dictation</button></div>
-          <div class="home-grid">
-            <section class="hero-block"><small>DICTATION</small><div id="runtime-state" class="big-state">Checking</div><div id="shortcut-display" class="shortcut-display">Ctrl Alt Space</div></section>
-            <section class="systems-block"><small>LOCAL SYSTEMS</small><div id="systems"></div></section>
-          </div>
-          <section class="recent"><div class="section-head"><small>RECENTLY HELD</small><button type="button" data-route="history">View history</button></div><div id="recent-history"></div></section>
+        <section id="home" class="page" data-home="launchpad">
+          <div class="page-head"><div><small id="home-kicker">THE INSTRUMENT</small><h1 id="home-title">What do you want to start?</h1></div><button id="test-dictation" type="button" class="primary">Test dictation</button></div>
+          <div id="home-body" class="home-body"></div>
         </section>
         <section id="history" class="page" hidden>
-          <div class="page-head"><div><small>LIBRARY</small><h1>History</h1></div><div class="history-controls"><input id="history-query" aria-label="Search history" placeholder="Search dictations…"><select id="history-mode" aria-label="Search mode"><option value="exact">Exact words</option><option value="semantic">Meaning</option></select></div></div>
-          <p id="history-status" role="status"></p>
-          <div class="history-layout"><div id="history-list" class="record-list"></div><article class="record-detail"><div class="history-detail-head"><small>SELECTED TEXT</small><select id="history-variant" aria-label="Text version"><option value="output">Final output</option><option value="raw">Raw speech</option><option value="normalized">Normalized</option><option value="cleaned">Cleaned</option></select></div><p id="history-note" class="history-note" role="note" hidden></p><div id="history-detail">Select an entry to read it.</div></article></div>
-        </section>
-        <section id="lexicon" class="page" hidden><div class="page-head"><div><small>LANGUAGE</small><h1>Lexicon</h1></div><button id="new-lexicon" type="button" class="primary">New entry</button></div><div id="lexicon-list" class="record-list single-list"></div></section>
-        <section id="lexicon-editor" class="page" hidden>
-          <div class="page-head"><div><small>LANGUAGE / EDITOR</small><h1 id="lexicon-editor-title">New entry</h1></div><button type="button" data-route="lexicon">Back to lexicon</button></div>
-          <form id="lexicon-form" class="action-form">
-            <input id="lexicon-id" type="hidden">
-            <label>Recognized as<input id="lexicon-alias" required placeholder="What speech recognition hears"></label>
-            <label>Write as<input id="lexicon-canonical" required placeholder="Correct spelling"></label>
-            <label>Language<input id="lexicon-language" placeholder="Optional, e.g. en"></label>
-            <label>Application<input id="lexicon-app" placeholder="Optional executable name"></label>
-            <label>Letter case<select id="lexicon-case"><option value="preserve-input">Preserve input</option><option value="canonical">Use spelling above</option><option value="lowercase">Lowercase</option><option value="uppercase">Uppercase</option></select></label>
-            <label class="check-row"><input id="lexicon-enabled" type="checkbox" checked>Enabled</label>
-            <div class="action-form-buttons"><button type="submit" class="primary">Save entry</button><button id="delete-lexicon" type="button" hidden>Delete entry</button><span id="lexicon-result" role="status"></span></div>
-          </form>
-        </section>
-        <section id="profiles" class="page" hidden><div class="page-head"><div><small>CONTEXT</small><h1>Profiles</h1></div><button id="new-profile" type="button" class="primary">New profile</button></div><div id="profile-list" class="record-list single-list"></div></section>
-        <section id="profile-editor" class="page" hidden>
-          <div class="page-head"><div><small>CONTEXT / EDITOR</small><h1 id="profile-editor-title">New profile</h1></div><button type="button" data-route="profiles">Back to profiles</button></div>
-          <form id="profile-form" class="action-form">
-            <input id="profile-original" type="hidden">
-            <label>Application executable<input id="profile-executable" required placeholder="application.exe"></label>
-            <label>Formatting<select id="profile-style"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label>
-            <label>Language<input id="profile-language" placeholder="Use default language"></label>
-            <label>Insertion<select id="profile-insertion"><option value="automatic">Automatic</option><option value="direct">Direct</option><option value="clipboard">Clipboard only</option></select></label>
-            <label>Custom instructions<textarea id="profile-instructions" rows="5" placeholder="Only for Custom formatting. Type @ to insert a prompt." data-instruction-field></textarea></label>
-            <label class="check-row"><input id="profile-deny" type="checkbox">Block dictation in this application</label>
-            <div class="action-form-buttons"><button type="submit" class="primary">Save profile</button><button id="delete-profile" type="button" hidden>Delete profile</button><span id="profile-result" role="status"></span></div>
-          </form>
-        </section>
-        <section id="prompts" class="page" hidden>
-          <div class="page-head"><div><small>INSTRUCTIONS</small><h1>Prompts</h1></div><button id="new-prompt" type="button" class="primary">New prompt</button></div>
-          <p class="page-intro">Reusable instructions. Type @ in any instruction field to insert one; it always uses the latest version saved here.</p>
-          <div class="prompts-layout">
-            <div class="prompts-browser">
-              <input id="prompt-query" aria-label="Search prompts" placeholder="Search prompts…" autocomplete="off">
-              <div id="prompt-tags" class="prompt-tag-filter" aria-label="Filter by tag"></div>
-              <div id="prompt-list" class="record-list"></div>
+          <div class="page-head"><div><small>LIBRARY</small><h1>History</h1></div></div>
+          <div class="co" data-list="history">
+            <div class="lc">
+              <div class="lc-top"><div class="lc-search has-filter"><input id="history-query" aria-label="Search history" placeholder="Search dictations…" autocomplete="off"><button id="history-filter" type="button" class="lc-filter" title="Search options" aria-haspopup="dialog" aria-expanded="false" aria-controls="history-filter-panel"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/></svg><i hidden></i></button></div><button type="button" class="lc-collapse" data-list-hide title="Hide list" aria-label="Hide the history list">‹</button></div>
+              <p id="history-status" class="lc-note" role="status"></p>
+              <div id="history-list" class="lc-rows" role="list" aria-label="Dictations"></div>
+              <div id="history-filter-panel" class="lc-panel" role="dialog" aria-label="Search options" hidden><small>SEARCH BY</small><div class="lc-seg" role="group" aria-label="Search by"><button type="button" data-history-mode="exact" aria-pressed="true">Exact words</button><button type="button" data-history-mode="semantic" aria-pressed="false">Meaning</button></div><p class="lc-hint">Meaning also finds dictations about the same thing in other words. It uses the search model from Settings › Models.</p></div>
             </div>
-            <article class="record-detail prompt-editor">
-              <form id="prompt-form" class="action-form">
-                <input id="prompt-id" type="hidden">
-                <label>Name<input id="prompt-name" maxlength="80" required placeholder="Meeting notes"></label>
-                <label>Tags<input id="prompt-tags-input" placeholder="work, email" autocomplete="off"></label>
-                <label>Instructions<textarea id="prompt-body" rows="9" maxlength="4096" required placeholder="What the model should do"></textarea></label>
-                <div class="action-form-buttons"><button type="submit" class="primary">Save version</button><button id="delete-prompt" type="button" hidden>Delete prompt</button><span id="prompt-result" role="status"></span></div>
+            <article class="pane record-detail"><button type="button" class="co-show" data-list-show title="Show list" aria-label="Show the history list">›</button><div class="history-detail-head co-shift"><small>SELECTED TEXT</small><select id="history-variant" aria-label="Text version"><option value="output">Final output</option><option value="raw">Raw speech</option><option value="normalized">Normalized</option><option value="cleaned">Cleaned</option></select></div><p id="history-note" class="history-note" role="note" hidden></p><div id="history-detail">Select an entry to read it.</div><p id="history-meta" class="history-meta" hidden></p></article>
+          </div>
+        </section>
+        <section id="lexicon" class="page" hidden>
+          <div class="page-head"><div><small>LANGUAGE</small><h1>Lexicon</h1></div><button id="new-lexicon" type="button" class="primary">New entry</button></div>
+          <div class="co" data-list="lexicon">
+            <div class="lc">
+              <div class="lc-top"><div class="lc-search"><input id="lexicon-query" aria-label="Search lexicon" placeholder="Search lexicon…" autocomplete="off"></div><button type="button" class="lc-collapse" data-list-hide title="Hide list" aria-label="Hide the lexicon list">‹</button></div>
+              <div id="lexicon-list" class="lc-rows" role="list" aria-label="Lexicon entries"></div>
+            </div>
+            <article class="pane lexicon-pane"><button type="button" class="co-show" data-list-show title="Show list" aria-label="Show the lexicon list">›</button>
+              <p id="lexicon-placeholder" class="lexicon-placeholder co-shift">Select an entry to edit it, or choose New entry.</p>
+              <form id="lexicon-form" class="lexicon-editor co-shift" hidden>
+                <div class="lexicon-editor-head"><small id="lexicon-editor-kicker">EDIT ENTRY</small><h2 id="lexicon-editor-title">New entry</h2></div>
+                <input id="lexicon-id" type="hidden">
+                <div class="lexicon-fields">
+                  <label>Recognized as<input id="lexicon-alias" required placeholder="What speech recognition hears"></label>
+                  <label>Write as<input id="lexicon-canonical" required placeholder="Correct spelling"></label>
+                  <label>Language<input id="lexicon-language" placeholder="Any language"></label>
+                  <label>Application<input id="lexicon-app" placeholder="Any application"></label>
+                  <label>Letter case<select id="lexicon-case"><option value="preserve-input">Preserve input</option><option value="canonical">Use spelling above</option><option value="lowercase">Lowercase</option><option value="uppercase">Uppercase</option></select></label>
+                  <label class="switch-row"><input id="lexicon-enabled" class="switch" type="checkbox" role="switch" checked>Enabled</label>
+                </div>
+                <div class="lexicon-buttons"><button type="submit" class="primary">Save entry</button><button id="delete-lexicon" type="button" hidden>Delete entry</button><span id="lexicon-result" role="status"></span></div>
               </form>
-              <section class="prompt-versions" aria-labelledby="prompt-versions-title"><h2 id="prompt-versions-title">Versions</h2><div id="prompt-versions"></div></section>
             </article>
           </div>
         </section>
+        <section id="prompts" class="page" hidden>
+          <div id="prompts-list-view" class="prompts-view">
+            <div class="page-head"><div><small>INSTRUCTIONS</small><h1>Prompts</h1></div><button id="new-prompt" type="button" class="primary">New prompt</button></div>
+            <p class="page-intro">Reusable instructions, the built-in ones too. Every prompt field in Phorminx picks one from here and always uses the latest version saved here.</p>
+            <div class="lc full prompts-lc">
+              <div class="lc-top"><div class="lc-search has-filter"><input id="prompt-query" aria-label="Search prompts" placeholder="Search prompts…" autocomplete="off"><button id="prompt-filter" type="button" class="lc-filter" title="Filters" aria-haspopup="dialog" aria-expanded="false" aria-controls="prompt-filter-panel"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/></svg><i hidden></i></button></div></div>
+              <div id="prompt-list" class="lc-rows" role="list" aria-label="Prompts"></div>
+              <div id="prompt-filter-panel" class="lc-panel pf-panel" role="dialog" aria-label="Show prompts" hidden>
+                <div class="pf-head"><div><small>FILTER</small><h4>Show prompts</h4></div><button id="prompt-filter-close" type="button" class="pf-close" aria-label="Close">×</button></div>
+                <div class="pf-sec"><span>Tags: prompts that have all of these</span><div id="prompt-tags" class="pf-tags" role="group" aria-label="Tags"></div></div>
+                <div class="pf-sec"><span>Source</span><div class="pf-seg" role="group" aria-label="Source"><button type="button" data-prompt-source="all" aria-pressed="true">All</button><button type="button" data-prompt-source="builtin" aria-pressed="false">Built-in only</button><button type="button" data-prompt-source="mine" aria-pressed="false">Mine only</button></div></div>
+                <div class="pf-foot"><span id="prompt-filter-count" role="status"></span><button id="prompt-filter-clear" type="button" class="pf-link">Clear</button><button id="prompt-filter-done" type="button" class="pf-done">Done</button></div>
+              </div>
+            </div>
+          </div>
+          <div id="prompts-editor-view" class="prompts-view" hidden>
+            <div class="page-head"><div><small>INSTRUCTIONS / EDITOR</small><h1 class="pe-head-title"><span id="prompt-editor-title">New prompt</span><span id="prompt-editor-badge" class="pe-badge" hidden>Built-in</span></h1></div><button id="prompt-back" type="button">← Back to prompts</button></div>
+            <div class="pe-grid">
+              <div class="pe-card">
+                <form id="prompt-form" class="pe-form">
+                  <input id="prompt-id" type="hidden">
+                  <div class="pe-label"><label for="prompt-name">Name</label><input id="prompt-name" maxlength="80" required placeholder="Meeting notes"><div id="prompt-name-locked" class="pe-locked" hidden><span></span><em>Built-in names stay fixed</em></div></div>
+                  <div class="pe-label"><label for="prompt-tags-input">Tags</label><div id="prompt-pills" class="pe-pills"><input id="prompt-tags-input" placeholder="Add a tag" autocomplete="off"></div><span class="pe-faint">Enter or comma adds a tag · × removes it</span></div>
+                  <div class="pe-label pe-full"><label for="prompt-body">Instructions</label><textarea id="prompt-body" rows="9" maxlength="32000" required placeholder="What the model should do"></textarea></div>
+                  <div id="prompt-meta" class="pe-meta pe-full"></div>
+                  <div class="pe-buttons pe-full"><button type="submit" class="primary">Save version</button><button id="reset-prompt" type="button" hidden>Reset to original</button><span id="prompt-dirty" class="pe-muted" hidden>Unsaved changes</span><button id="delete-prompt" type="button" class="pe-right" hidden>Delete prompt</button></div>
+                  <p id="prompt-result" class="pe-full" role="status"></p>
+                </form>
+              </div>
+              <section class="pe-card pe-vers" aria-labelledby="prompt-versions-title"><small>HISTORY</small><h3 id="prompt-versions-title">Versions</h3><div id="prompt-versions"></div><p class="pe-hint">Every save keeps a version. Restoring saves it again as the newest.</p></section>
+            </div>
+          </div>
+        </section>
         <section id="models" class="page" hidden>
-          <div class="page-head"><div><small>LOCAL COMPUTE</small><h1>Models</h1></div></div>
-          <div class="setting-card model-registry"><small>ALL MODELS</small><h2>Find a model</h2><p class="setting-hint">Installed models and suggestions, tagged by what they can do and which features use them. Model fields elsewhere only offer models of the right kind.</p><input id="model-search" type="search" placeholder="Search models, kinds or features" aria-label="Search models"><div id="model-filters" class="model-filters" role="group" aria-label="Show"></div><div id="model-registry" class="model-registry-list" role="list"></div><form id="model-install-form" class="model-install"><label for="model-install-name">Install from Ollama by exact name</label><div class="model-install-row"><input id="model-install-name" placeholder="for example qwen2.5:7b" autocomplete="off" spellcheck="false"><button type="submit">Install</button></div><p class="setting-hint">Browse more models on <a href="https://ollama.com/search" target="_blank" rel="noreferrer">ollama.com/search</a>, then install one here by its exact name. Phorminx checks what kind of model it is once it is installed.</p><p id="model-install-status" role="status"></p></form></div>
-          <div class="model-grid"><div class="setting-card"><small>SPEECH / ACCURATE</small><h2>Whisper</h2><p id="selected-whisper">Checking selection…</p><div class="model-choices"><button type="button" data-whisper-model="whisper-tiny-en-f16">Tiny · English</button><button type="button" data-whisper-model="whisper-base-en-f16">Base · English</button><button type="button" data-whisper-model="whisper-tiny-multilingual-f16">Tiny · Multilingual</button><button type="button" data-whisper-model="whisper-base-multilingual-f16">Base · Multilingual</button><button type="button" data-whisper-model="whisper-large-v3-turbo-q8-0">Large Turbo · Multilingual (most accurate)</button></div></div><div class="setting-card"><small>SPEECH / INSTANT</small><h2>Vosk</h2><p id="vosk-state">Checking assets…</p><button id="install-vosk" type="button">Install verified assets</button></div></div>
-          <div class="setting-card inv-ocr-card" data-ocr-card><small>SCREENSHOTS / TEXT</small><h2>Screenshot text recognition</h2><p data-ocr-message>Checking local text models…</p><div class="inv-ocr-progress" hidden><span></span></div><div class="inv-ocr-actions"><button type="button" class="primary" data-ocr-install>Download verified models</button><button type="button" data-ocr-remove hidden>Remove</button></div><p class="inv-ocr-fineprint">PaddleOCR PP-OCRv4 detection and PP-OCRv5 Latin recognition (English, Spanish and 30 more), Apache-2.0, run on this computer. Pinned files are verified by SHA-256 before use.</p></div>
-          <div class="setting-card model-ollama"><small>LOCAL LANGUAGE MODELS</small><h2>Ollama</h2><p class="setting-hint">Structured and Custom formatting reorganize what you said, which needs a 7B-class model such as qwen2.5:7b-instruct. Smaller models are fast for Light, Balanced and Strong but tend to ignore restructuring instructions.</p></div>
+          <div class="page-head"><div><small>LOCAL COMPUTE</small><h1>Models &amp; Benchmarks</h1></div><div class="models-find"><label class="sr-only" for="model-search">Find a model</label><input id="model-search" type="search" placeholder="Find a model…"><button type="button" class="head-button" data-models-settings>Choose models in Settings ↗</button></div></div>
+          <div class="meeting-tabs" role="tablist" aria-label="Models and benchmarks"><button class="active" type="button" role="tab" aria-selected="true" data-route="models">Models</button><button type="button" role="tab" aria-selected="false" data-route="benchmarks">Benchmarks</button></div>
+          <div id="model-filters" class="model-filters" role="group" aria-label="Show"></div><div class="model-table"><div class="model-table-head" aria-hidden="true"><span>MODEL</span><span>SIZE</span><span>USED BY</span><span></span></div><div id="model-registry" class="model-registry-list" role="list"></div></div><p class="setting-hint models-footer">This page never changes what a feature uses. It only finds, installs and removes models.</p>
+          <p id="model-install-status" class="setting-hint" role="status"></p>
           <p id="model-result" role="status"></p>
         </section>
         <section id="benchmarks" class="page" hidden>
-          <div class="page-head"><div><small>RESEARCH</small><h1>Benchmarks</h1></div></div>
+          <div class="page-head"><div><small>LOCAL COMPUTE</small><h1>Models &amp; Benchmarks</h1></div></div>
+          <div class="meeting-tabs" role="tablist" aria-label="Models and benchmarks"><button type="button" role="tab" aria-selected="false" data-route="models">Models</button><button class="active" type="button" role="tab" aria-selected="true" data-route="benchmarks">Benchmarks</button></div>
           <p class="setting-hint">How each feature and setup performed in the Phorminx team's published test runs, on synthetic inputs. Read-only: nothing is measured or sent from this computer.</p>
           <div id="benchmarks-view" class="scroll-content"></div>
         </section>
-        <section id="actions" class="page" hidden><div class="page-head"><div><small>AUTOMATION</small><h1>Actions</h1></div><button id="new-action" type="button" class="primary">New action</button></div><div id="actions-list" class="record-list single-list"></div></section>
+        <section id="actions" class="page" hidden><div class="page-head"><div><small>AUTOMATION</small><h1>Actions</h1></div><button id="new-action" type="button" class="primary">New action</button></div><div class="lc full"><div class="lc-top"><div class="lc-search"><input id="actions-query" aria-label="Search actions" placeholder="Search actions…" autocomplete="off"></div></div><div id="actions-list" class="lc-rows" role="list" aria-label="Actions"></div></div></section>
         <section id="action-editor" class="page" hidden>
           <div class="page-head"><div><small>AUTOMATION / EDITOR</small><h1 id="action-editor-title">New action</h1></div><button type="button" data-route="actions">Back to actions</button></div>
           <form id="action-form" class="action-form action-wizard" novalidate>
@@ -173,7 +197,7 @@
                 <span id="action-template-hint" class="field-hint" data-hint="template"></span>
               </div>
               <label data-mode-panel="ai-json" hidden>Local model<input id="action-model" list="action-model-options" maxlength="200" placeholder="for example qwen2.5:7b" spellcheck="false" autocomplete="off"><datalist id="action-model-options"></datalist><span class="field-hint" data-hint="model"></span></label>
-              <label class="wide" data-mode-panel="ai-json" hidden>Instructions for local model<textarea id="action-prompt" rows="5" placeholder="Describe the JSON to produce. Type @ to insert a prompt." data-instruction-field></textarea><span class="field-hint" data-hint="prompt"></span></label>
+              <label class="wide" data-mode-panel="ai-json" hidden>Instructions for local model<textarea id="action-prompt" rows="5" data-prompt-picker data-prompt-place="Actions"></textarea><span class="field-hint" data-hint="prompt"></span></label>
             </fieldset>
             <fieldset class="wizard-step" data-step="3" hidden>
               <legend>Security</legend>
@@ -192,8 +216,8 @@
           <div id="repair-card" class="setting-card"><small>WHAT EACH FEATURE NEEDS</small><h2>Check and repair</h2><p>Each feature and whether what it needs is on this computer. Fix anything missing here.</p><div id="repair-list" class="repair-list" role="list"></div><div class="bootstrap-control"><button id="repair-refresh" type="button">Check again</button><span id="repair-status" role="status"></span></div></div>
           <div id="bootstrap-card" class="setting-card"><small id="bootstrap-label">RECOMMENDED STARTER</small><h2 id="bootstrap-title">Ready in one guided run</h2><p id="bootstrap-intro">Prepare instant and accurate recognition, local formatting, and semantic search. Downloads stay on this computer.</p><div class="bootstrap-control"><button id="bootstrap-start" type="button" class="primary">Prepare everything</button><button id="bootstrap-cancel" type="button" hidden>Stop after this step</button><span id="bootstrap-progress" role="status"></span></div><p id="bootstrap-message"></p></div>
           <div id="setup-updates-card" class="setting-card"><small>NEW FEATURES</small><h2>Keep Phorminx current</h2><label class="check-row"><input id="setup-auto-updates" type="checkbox" checked>Keep getting tested new features automatically</label><p>Phorminx checks signed GitHub Releases daily and installs a verified update when Phorminx restarts, or after you have been away for 30 minutes with nothing recording. Turn this off here or later in Settings → Updates.</p><p id="setup-update-note" role="status"></p></div>
-          <div class="setting-card inv-ocr-card" data-ocr-card><small>OPTIONAL / INVESTIGATIONS</small><h2>Screenshot text recognition</h2><p data-ocr-message>Checking local text models…</p><div class="inv-ocr-progress" hidden><span></span></div><div class="inv-ocr-actions"><button type="button" data-ocr-install>Download verified models</button><button type="button" data-ocr-remove hidden>Remove</button></div></div>
           <small id="repair-label">INDIVIDUAL REPAIR</small><div class="setup-intro"><strong id="setup-stage">Inspecting this machine</strong><p id="setup-summary">Reading local capabilities…</p></div><div id="setup-list" class="record-list single-list"></div>
+          <div class="setting-card reinstall-card"><div><small>LAST RESORT</small><h2>Reinstall Phorminx</h2><p>When something is broken and the repairs above did not help. Puts a fresh copy of the current release in place and resets settings to defaults. Your history, meetings, messages, investigations and models are kept, and your previous settings can be restored in one click.</p></div><button type="button" id="reinstall-open">Reinstall Phorminx</button></div>
         </section>
         <section id="launcher" class="page launcher-page" hidden>
           <div class="page-head"><div><small>LAUNCHER</small><h1>Launcher</h1></div><button id="launcher-refresh" type="button">Check again</button></div>
@@ -233,45 +257,78 @@
           <div id="feedback-list" class="record-list single-list" role="list"></div>
         </section>
         <section id="app-settings" class="page" hidden>
-          <div class="page-head"><div><small>PREFERENCES</small><h1>Settings</h1></div></div>
-          <div class="meeting-tabs settings-tabs" role="tablist" aria-label="Settings"><button class="active" type="button" role="tab" aria-selected="true" aria-controls="settings-general" data-settings-tab="general">General</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-dictation" data-settings-tab="dictation">Dictation</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-privacy" data-settings-tab="privacy">Privacy &amp; search</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-updates" data-settings-tab="updates">Updates</button></div>
+          <div class="page-head"><div><small>PREFERENCES</small><h1>Settings</h1></div><button type="button" id="settings-back-meetings" class="back-link" hidden>← Back to Meetings</button></div>
+          <div class="meeting-tabs settings-tabs" role="tablist" aria-label="Settings"><button class="active" type="button" role="tab" aria-selected="true" aria-controls="settings-general" data-settings-tab="general">General</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-dictation" data-settings-tab="dictation">Dictation</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-meetings" data-settings-tab="meetings">Meetings</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-models" data-settings-tab="models">Models</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-privacy" data-settings-tab="privacy">Privacy &amp; search</button><button type="button" role="tab" aria-selected="false" aria-controls="settings-updates" data-settings-tab="updates">Updates</button></div>
           <div id="settings-general" class="settings-panel">
             <form id="preferences-form" class="preferences-form">
-              <div class="setting-card"><small>APPEARANCE</small><h2>Theme</h2><select id="app-theme" aria-label="Theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+              <div class="setting-card appearance-card"><small>APPEARANCE</small><h2>Theme</h2><select id="app-theme" aria-label="Theme"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select><div class="home-layout-field"><label for="home-layout">Home</label><select id="home-layout"><option value="launchpad">Launchpad</option><option value="instrument">Instrument panel</option><option value="timeline">Today timeline</option></select></div></div>
               <div class="setting-card"><small>INPUT</small><h2>Recording</h2><select id="recording-mode" aria-label="Recording mode"><option value="toggle">Toggle</option><option value="hold">Hold</option></select><label class="check-row"><input id="show-live-text" type="checkbox" checked>Show live text while dictating</label></div>
-              <div class="setting-card"><small>SHORTCUT</small><h2>Open Phorminx</h2><input id="launcher-shortcut" aria-label="Launcher shortcut" autocomplete="off"><button id="capture-shortcut" type="button">Capture keys</button></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save preferences</button><span id="preferences-result" role="status"></span></div>
+              <div class="setting-card shortcuts-card"><small>SHORTCUTS</small><h2>Keys</h2>
+                <div class="shortcut-field"><label for="launcher-shortcut">Open Phorminx</label><div class="shortcut-row"><input id="launcher-shortcut" autocomplete="off" spellcheck="false"><button id="capture-shortcut" type="button">Press keys</button></div></div>
+                <hr class="card-rule">
+                <div class="shortcut-field"><label for="direct-shortcut">Dictate directly</label><div class="shortcut-row"><input id="direct-shortcut" autocomplete="off" spellcheck="false" placeholder="Off"><button id="capture-direct-shortcut" type="button">Press keys</button></div><p class="setting-hint shortcut-hint">Hold this key to dictate immediately, without the launcher. Leave empty to turn it off.</p></div>
+              </div>
+              <div class="save-bar" data-save-bar="preferences"><span class="save-state"><i aria-hidden="true"></i><span id="preferences-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save preferences</button></div>
             </form>
           </div>
           <div id="settings-dictation" class="settings-panel" hidden>
+            <p class="settings-intro">How dictation behaves. Which models it uses is chosen in <button type="button" class="link-button" data-settings-jump="models">Settings › Models</button>.</p>
             <form id="dictation-form" class="preferences-form">
-              <div class="setting-card"><small>RECOGNITION</small><h2>Speech</h2><div class="setting-form"><label>Mode<select id="recognition-mode"><option value="accurate">Accurate · Whisper</option><option value="instant">Instant · Vosk</option></select></label><label>Microphone<select id="dictation-microphone"><option value="">Windows default</option></select></label><label>Compute backend<select id="accurate-backend"><option value="auto">Automatic</option><option value="vulkan">Vulkan</option><option value="cpu">CPU</option></select></label><label>Language<input id="recognition-language" placeholder="en or pt-br"></label><label>Minimum speech level<input id="minimum-rms" type="number" min="0" max="1" step="0.0001"></label></div></div>
-              <div class="setting-card"><small>FORMATTING</small><h2>Finish the thought</h2><div class="setting-form"><label>Strength<select id="formatting-strength"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label><label>Local model<select id="formatting-model"><option value="">No model</option></select></label><label>Model residency<select id="model-residency"><option value="instant">Instant</option><option value="balanced">Balanced</option><option value="memorysaver">Memory saver</option></select></label><label title="Each pass reformats the previous result; a failed pass keeps the last good text.">Formatting passes<select id="formatting-passes"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label></div><p id="formatting-hint" class="setting-hint" hidden></p></div>
-              <div class="setting-card"><small>CUSTOM</small><h2>Instructions</h2><textarea id="custom-instructions" rows="8" placeholder="Used for Custom formatting. Type @ to insert a prompt." data-instruction-field></textarea></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save dictation</button><span id="dictation-result" role="status"></span></div>
+              <div class="setting-card"><small>LISTENING</small><div class="setting-form"><label>Microphone<select id="dictation-microphone"><option value="">Windows default</option></select></label><label>Ignore sounds quieter than<input id="minimum-rms-slider" type="range" min="0" max="100" step="1"><span class="range-ends"><span>Quiet room</span><span>Noisy room</span></span></label><input id="minimum-rms" type="hidden"><div class="model-summary"><span>Speech model</span><strong id="dictation-speech-summary">…</strong><button type="button" data-settings-jump="models">Change</button></div></div></div>
+              <div class="setting-card"><small>FORMATTING</small><div class="setting-form"><label>Strength<select id="formatting-strength"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label><label title="Each pass reformats the previous result; a failed pass keeps the last good text.">Formatting passes<select id="formatting-passes"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><div class="model-summary"><span>Formatting model</span><strong id="formatting-model-summary">…</strong><button type="button" data-settings-jump="models">Change</button></div></div><p id="formatting-hint" class="setting-hint" hidden></p></div>
+              <div class="setting-card"><small>CUSTOM</small><label class="stack-label" for="custom-instructions">Instructions for Custom formatting</label><textarea id="custom-instructions" rows="7" data-prompt-picker data-prompt-default="format.balanced" data-prompt-place="Dictation"></textarea></div>
+              <div class="setting-card per-app-card"><small>PER-APP RULES</small><div class="per-app-row"><p id="per-app-summary">Use different formatting, language or insertion in one app, or block dictation there.</p><button id="per-app-open" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="per-app-panel">Per-app rules</button></div></div>
+              <div class="moved-note"><strong>Moved to Settings › Models</strong><div class="moved-chips"><span>Mode · now one speech list</span><span>Compute backend · now "Runs on"</span><span>Language</span><span>Local model · now "Dictation formatting"</span><span>Model residency · now "Memory use"</span></div></div>
+              <div class="save-bar" data-save-bar="dictation"><span class="save-state"><i aria-hidden="true"></i><span id="dictation-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save dictation</button></div>
             </form>
+          </div>
+          <div id="settings-meetings" class="settings-panel" hidden>
+            <p class="settings-intro">How meetings behave. Which models they use is chosen in <button type="button" class="link-button" data-settings-jump="models">Settings › Models</button>.</p>
+            <div id="meetings-form" class="preferences-form">
+              <div class="setting-card"><small>AUDIO</small><div class="setting-form"><label>Computer sound<select id="output-device"><option value="">Windows default</option></select></label><label>Microphone<select id="input-device"><option value="">Windows default</option></select></label><label>Lock in live text after<select id="live-text-lock-in"><option value="3">3 seconds</option><option value="5" selected>5 seconds (default)</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></label></div></div>
+              <div class="setting-card"><small>AFTER THE MEETING</small><div class="setting-form"><label class="check-row"><input id="meeting-final-transcript" type="checkbox">Make a final transcript</label><p class="setting-hint tight">Runs the whole recording again with the most accurate model when the meeting ends</p><label class="check-row"><input id="meeting-fix-words" type="checkbox">Fix unclear words</label><p class="setting-hint tight">A local model corrects garbled words. It never adds or removes sentences.</p><label>Keep the recording<select id="meeting-keep-recording"><option value="after-final">Delete once the final transcript is done</option><option value="thirty-days">Keep for 30 days</option><option value="until-deleted">Keep until I delete it</option></select></label></div></div>
+              <div class="setting-card"><small>TRANSLATION</small><div class="setting-form"><label>Translate into<select id="translation-language"><option value="">Off</option></select></label></div><p id="translation-notice" class="setting-hint"></p><small class="card-sub">SAVING</small><div class="setting-form"><label>Download format<select id="meeting-download-format"><option value="markdown">Markdown (.md)</option><option value="text">Plain text (.txt)</option></select></label></div></div>
+              <div class="setting-card wide assistant-card"><small>ASSISTANT</small><div class="assistant-field provider-fields"><label for="provider-preset">Default instructions for every meeting</label><textarea id="provider-preset" rows="4" data-prompt-picker data-prompt-default="meeting.instructions" data-prompt-place="Meetings"></textarea></div><div class="assistant-field"><label for="meeting-commentary-interval">Commentary every</label><select id="meeting-commentary-interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select><p class="assistant-hint">How often the assistant adds a comment while the meeting runs.</p></div></div>
+              <div class="save-bar" data-save-bar="meetings"><span class="save-state"><i aria-hidden="true"></i><span id="meetings-result" role="status">All changes saved.</span></span><button class="primary" type="button" id="meetings-save">Save meetings</button></div>
+            </div>
+          </div>
+          <div id="settings-models" class="settings-panel" hidden>
+            <p class="settings-intro">Every model choice lives here, one row per job. Each list shows only what is installed. Find or install more on the <button type="button" class="link-button" data-route-jump="models">Models page</button>.</p>
+            <div id="models-form" class="preferences-form">
+              <div class="setting-card"><small>SPEECH</small><h2>Turning voice into text</h2><div class="setting-form"><label>Dictation<select id="dictation-speech"></select></label><select id="recognition-mode" hidden aria-hidden="true"><option value="accurate">Accurate</option><option value="instant">Instant</option></select><label>Meetings, live<select id="meeting-live-speech"></select></label><label>Meetings, final transcript<select id="meeting-final-model"></select></label><label>Runs on<select id="accurate-backend"><option value="auto">Automatic · graphics card when possible</option><option value="vulkan">Graphics card (Vulkan)</option><option value="cpu">Processor only</option></select></label><label>Language<select id="recognition-language"><option value="auto">Detect automatically</option><option value="en">English</option><option value="pt-br">Portuguese (Brazil)</option></select></label></div><p id="speech-hint" class="setting-hint" hidden></p></div>
+              <div class="setting-card"><small>LANGUAGE MODELS</small><h2>Writing, answering, translating</h2><div class="setting-form"><label>Dictation formatting<select id="formatting-model"><option value="">No model</option></select></label><label>Transcript cleanup<select id="meeting-cleanup-model"><option value="">Same as dictation formatting</option></select></label><label>Meeting assistant<select id="meeting-assistant"></select></label><label>Live translation<select id="translation-model"><option value="">Choose an installed model</option></select></label><div id="translation-ai-setup" class="ai-setup" role="status" hidden></div><label>Search<select id="embedding-model"><option value="">Off</option></select></label></div></div>
+              <div hidden aria-hidden="true"><input id="provider-kind" type="hidden"><input id="provider-model" type="hidden"><input id="provider-fallback" type="hidden"><input id="provider-endpoint" type="hidden"><input id="provider-key" type="hidden"><input id="provider-clear-key" type="checkbox" hidden></div>
+              <div class="setting-card memory-row"><div><strong>Memory use</strong><p class="setting-hint">How long models stay loaded between uses.</p><span id="models-result" class="setting-hint" role="status"></span></div><label class="sr-only" for="model-residency">Memory use</label><select id="model-residency"><option value="balanced">Balanced</option><option value="instant">Instant · keep loaded</option><option value="memorysaver">Memory saver</option></select><button class="primary" type="button" id="models-save">Save models</button></div>
+            </div>
           </div>
           <div id="settings-privacy" class="settings-panel" hidden>
             <form id="privacy-form" class="preferences-form">
-              <div class="setting-card"><small>HISTORY</small><h2>Retention</h2><select id="history-retention"><option value="disabled">Off</option><option value="one-day">One day</option><option value="seven-days">Seven days</option><option value="thirty-days">Thirty days</option><option value="indefinite">Until deleted</option></select></div>
-              <div class="setting-card"><small>SEARCH</small><h2>Local embeddings</h2><input id="embedding-model" placeholder="nomic-embed-text:latest"><p>Leave blank to turn semantic search off.</p></div>
-              <div class="setting-card"><small>STARTUP &amp; INPUT</small><h2>Behavior</h2><label class="check-row"><input id="launch-at-login" type="checkbox">Launch at login</label><label>Direct dictation shortcut<input id="direct-shortcut" placeholder="Optional"></label></div>
-              <div class="preferences-save"><button class="primary" type="submit">Save privacy &amp; search</button><span id="privacy-result" role="status"></span></div>
+              <div class="setting-card split-card"><div class="split-about"><small>HISTORY</small><h2>Retention</h2><p>How long dictations stay in History and in search. Older ones are removed.</p></div><div class="split-control"><label for="history-retention">Keep dictations for</label><select id="history-retention"><option value="disabled">Off</option><option value="one-day">One day</option><option value="seven-days">Seven days</option><option value="thirty-days">Thirty days</option><option value="indefinite">Until deleted</option></select></div></div>
+              <div class="setting-card split-card"><div class="split-about"><small>STARTUP &amp; INPUT</small><h2>Behavior</h2><p>What Phorminx does when Windows starts.</p></div><div class="split-control"><label class="check-row"><input id="launch-at-login" type="checkbox">Launch at login</label><p class="setting-hint check-hint">Starts Phorminx in the background when you sign in to Windows, so the shortcuts work right away.</p><div class="labelled-rule"><span>SHORTCUTS</span></div><div class="moved-here"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 7h1M7 7h1M10 7h2M5 9.5h6"/></svg><span>The direct dictation shortcut moved to General › Shortcuts.</span><button type="button" class="link-button" data-settings-jump="general">Open General →</button></div></div></div>
+              <div class="save-bar" data-save-bar="privacy"><span class="save-state"><i aria-hidden="true"></i><span id="privacy-result" role="status">All changes saved.</span></span><button class="primary" type="submit">Save privacy &amp; search</button></div>
             </form>
           </div>
           <div id="settings-updates" class="settings-panel" hidden>
-            <div class="updates-grid">
-              <section class="setting-card"><small>INSTALLED</small><h2>Phorminx <span id="update-installed">…</span></h2><p id="update-available">Checking release status…</p><p id="update-last-check"></p></section>
-              <section class="setting-card"><small>DELIVERY</small><h2>Stay current</h2><label class="check-row"><input id="update-daily" type="checkbox">Check GitHub Releases daily</label><label class="check-row"><input id="update-automatic" type="checkbox">Download automatically; install on restart or after 30 idle minutes</label><p>Updates never interrupt an active dictation or meeting.</p></section>
-            </div>
-            <div class="update-actions"><button id="update-check" type="button">Check now</button><button id="update-download" type="button">Download verified update</button><button id="update-restart" type="button" class="primary">Restart to update</button><button id="update-install" type="button">Install after closing</button></div>
-            <p id="update-notice" role="status"></p>
+            <section id="update-status" class="update-status" data-state="checking" aria-labelledby="update-version">
+              <div class="update-status-main">
+                <div class="update-bigdot" aria-hidden="true"><i></i></div>
+                <div class="update-summary"><div id="update-version" class="update-version">Phorminx <b id="update-installed">…</b></div><div id="update-available" class="update-state" role="status">Checking release status…</div><div id="update-last-check" class="update-when"></div></div>
+                <div class="update-actions"><div class="update-buttons"><button id="update-check" type="button">Check now</button><button id="update-download" type="button">Download verified update</button><button id="update-install" type="button">Install after closing</button><button id="update-restart" type="button" class="primary">Restart to update</button></div><button id="update-notes" type="button" class="link-button">What’s new</button></div>
+              </div>
+              <div class="update-delivery">
+                <div class="update-delivery-head"><small>DELIVERY</small><span>applies immediately</span></div>
+                <label class="switch-row"><input id="update-daily" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span>Check GitHub Releases daily</label>
+                <label class="switch-row"><input id="update-automatic" type="checkbox" role="switch"><span class="switch" aria-hidden="true"></span>Download automatically; install on restart or after 30 idle minutes</label>
+                <p class="update-foot">Updates never interrupt an active dictation or meeting.</p>
+              </div>
+            </section>
+            <p id="update-notice" class="update-notice" role="status"></p>
           </div>
         </section>
         <section id="investigations" class="page" hidden>
           <div id="inv-list-view" class="inv-view">
             <div class="page-head"><div><small>INVESTIGATIONS</small><h1>Investigations</h1></div><div class="head-actions"><button id="inv-new" type="button" class="primary">New investigation</button></div></div>
-            <div id="inv-list" class="record-list single-list inv-list" role="list" aria-label="Investigations"></div>
+            <div id="inv-list-box" class="lc full"><div class="lc-top"><div class="lc-search"><input id="inv-query" aria-label="Search investigations" placeholder="Search investigations…" autocomplete="off"></div></div><div id="inv-list" class="lc-rows" role="list" aria-label="Investigations"></div></div>
             <div id="inv-empty" class="inv-empty" hidden>
               <div class="inv-empty-card"><small>START</small><h2>Collect everything about one question in one place.</h2><p>Screenshots, links, notes and voice notes, in order, with a diagram to connect them. Everything stays on this computer.</p>
                 <form id="inv-start" class="inv-start"><input id="inv-start-title" maxlength="200" placeholder="Name it, e.g. Supplier contract review" aria-label="Investigation name"><button type="submit" class="primary">Start investigation</button></form>
@@ -359,8 +416,8 @@
                 <input id="inv-file-input" type="file" accept="image/png,image/jpeg,image/gif,image/bmp,image/webp" multiple hidden>
               </div>
               <aside id="inv-assistant" class="inv-assistant" aria-label="Investigation assistant" hidden>
-                <div class="inv-assistant-head"><div><small>ASK</small><span id="inv-provider"></span></div><select id="inv-ai-link" aria-label="Who answers this investigation" title="Answer here with the local assistant, or link this investigation to its own Claude or ChatGPT thread"><option value="off">Local assistant</option><option value="claude">Claude (AI link)</option><option value="codex">ChatGPT (AI link)</option></select><button id="inv-clear-chat" type="button" title="Clear this conversation">Clear</button></div>
-                <p id="inv-ai-link-banner" class="inv-ai-link-banner" role="status" hidden></p>
+                <div class="inv-assistant-head"><div><small>ASK</small><span id="inv-provider"></span></div><select id="inv-ai-link" aria-label="Who answers this investigation" title="Answer here with the local assistant, or link this investigation to its own Claude or ChatGPT thread"><option value="off">Local assistant</option><option value="claude">Claude (AI link)</option><option value="codex">ChatGPT (AI link)</option><option value="connected">Your AI (connect)</option></select><button id="inv-clear-chat" type="button" title="Clear this conversation">Clear</button></div>
+                <p id="inv-ai-link-banner" class="inv-ai-link-banner" role="status" hidden></p><div id="inv-ai-setup" class="ai-setup" role="status" hidden></div>
                 <div id="inv-messages" class="inv-messages" role="log"></div>
                 <p id="inv-assistant-notice" class="inv-assistant-notice" role="status"></p>
                 <form id="inv-ask" class="inv-ask"><textarea id="inv-question" rows="2" maxlength="4000" placeholder="Ask about this investigation…" aria-label="Ask about this investigation"></textarea><div class="inv-ask-actions"><span class="inv-ask-hint">Answers cite cards like [#12].</span><button id="inv-stop-answer" type="button" hidden>Stop</button><button type="submit" class="primary">Ask</button></div></form>
@@ -387,7 +444,7 @@
                 <div class="messaging-thread-body">
                   <div class="messaging-thread-main">
                     <div id="messaging-log" class="messaging-log scroll-content" role="log" aria-live="polite"></div>
-                    <form id="messaging-compose" class="messaging-compose"><textarea id="messaging-text" rows="2" maxlength="4000" placeholder="Message"></textarea><div class="messaging-compose-buttons"><button id="messaging-dictate" type="button" title="Speak, then review before it is sent">Dictate</button><button type="submit" class="primary">Send</button></div><small class="messaging-compose-hint">Enter sends · Shift+Enter new line</small></form>
+                    <form id="messaging-compose" class="messaging-compose"><div class="compose-box"><textarea id="messaging-text" rows="2" maxlength="4000" placeholder="Message" aria-label="Message"></textarea><div class="messaging-compose-buttons"><button id="messaging-dictate" type="button" title="Speak, then review before it is sent">Dictate</button><button type="submit" class="primary">Send</button></div></div><div class="compose-foot"><small class="messaging-compose-hint">Enter sends · Shift+Enter new line</small><small id="messaging-count" class="compose-count" aria-live="off">0 / 4000</small></div></form>
                   </div>
                   <aside id="messaging-details" class="messaging-details" aria-label="Contact details" hidden>
                     <div class="messaging-details-head"><small>CONTACT</small><button id="messaging-details-close" type="button" class="messaging-icon" title="Close" aria-label="Close details">×</button></div>
@@ -403,21 +460,24 @@
           </div>
         </section>
         <section id="live" class="page" hidden>
-          <div class="page-head"><div><small>MEETINGS / LIVE</small><h1>Live session</h1></div><div class="head-actions"><span id="meeting-state" class="meeting-state" role="status"></span><button id="start" type="button" class="primary">Start meeting</button><button id="stop" type="button">Finish</button><button id="companion" type="button">Open companion</button></div></div>
+          <div class="page-head"><div><small>MEETINGS</small><h1>Meetings</h1></div><div class="head-actions"><span id="meeting-state" class="meeting-state" role="status"></span><button id="start" type="button" class="primary">Start meeting</button></div></div>
           <div id="meeting-saved" class="meeting-saved" role="status" hidden><strong>Meeting saved.</strong><span id="meeting-saved-title"></span><button id="meeting-saved-open" type="button">Open in Saved sessions</button><button id="meeting-saved-close" type="button" aria-label="Dismiss">×</button></div>
           <div id="live-next" class="live-next" hidden><small>UP NEXT</small><strong id="live-next-title"></strong><span id="live-next-when"></span><button id="live-next-start" type="button" class="primary">Start with prep</button><button id="live-next-open" type="button">Open plan</button></div>
-          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button class="active" type="button" role="tab" aria-selected="true" data-route="live">Live session</button><button type="button" role="tab" aria-selected="false" data-route="upcoming">Upcoming</button><button type="button" role="tab" aria-selected="false" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings">Meeting settings</button></div>
+          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button class="active" type="button" role="tab" aria-selected="true" data-route="live">Live</button><button type="button" role="tab" aria-selected="false" data-route="upcoming">Upcoming</button><button type="button" role="tab" aria-selected="false" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings" title="Opens Settings › Meetings">Meeting settings ↗</button></div>
           <section id="live-items" class="items-bar" aria-label="Important items"><div class="items-head"><small>IMPORTANT ITEMS</small><span id="live-plan-title"></span></div><ul id="live-items-list" class="items-chips"></ul><form id="live-item-form" class="items-add"><input id="live-item-text" maxlength="500" placeholder="Add an important item…" aria-label="Add an important item" autocomplete="off"><button type="submit">Add</button></form></section>
-          <div class="live-grid"><section class="pane"><h2>Transcript</h2><div id="transcript" class="scroll-content" role="log"></div></section><section class="pane"><div class="pane-head"><h2>Assistant</h2><div class="pane-toggles"><button id="translation" type="button" aria-pressed="false">Translation off</button><select id="commentary-style" aria-label="Commentary focus" title="What commentary focuses on"></select><button id="commentary" type="button" aria-pressed="false">Commentary off</button></div></div><div id="messages" class="scroll-content" role="log"></div><form id="ask"><input id="question" aria-label="Ask about this meeting" placeholder="Ask about this meeting…" autocomplete="off"><button type="submit">Send</button></form></section></div>
+          <section id="live-status" class="live-status" aria-live="polite" hidden><div class="live-status-text"><div class="live-kicker"><span class="live-rec" aria-hidden="true"></span><span id="live-kicker">Recording</span></div><h2 id="live-title">Untitled session</h2><p>The meeting is running in the companion window. This page only shows the latest lines.</p></div><div class="live-status-actions"><button id="companion" type="button" class="primary">Open companion</button><button id="stop" type="button">End meeting</button></div></section>
+          <p id="live-idle" class="live-idle">When a meeting starts, Phorminx opens the companion for the transcript, commentary and questions. This page then shows the latest lines.</p>
+          <section id="live-latest" class="live-latest" hidden><small>LATEST</small><div id="transcript" class="latest-lines" role="log"></div></section>
+          <div id="live-cards" class="live-cards" hidden><div class="live-card"><small>IMPORTANT ITEMS</small><strong id="live-items-summary">No items</strong><span>Tick them off in the companion</span></div><div class="live-card"><small>AFTER THE MEETING</small><strong id="live-after-title">Final transcript</strong><span id="live-after-detail">The full recording is reprocessed when you end</span><div id="live-after-progress" class="live-progress" hidden><i></i></div></div><div class="live-card"><small>ASSISTANT</small><strong id="live-assistant-title">This PC</strong><span><span id="live-assistant-detail">Answers in the companion</span> · <button type="button" class="link-button" data-settings-route="meetings">Settings › Meetings</button></span></div></div>
         </section>
         <section id="upcoming" class="page" hidden>
           <div class="page-head"><div><small>MEETINGS / UPCOMING</small><h1>Upcoming meetings</h1></div><div class="head-actions"><button id="plan-new" type="button" class="primary">Schedule a meeting</button></div></div>
-          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button type="button" role="tab" aria-selected="false" data-route="live">Live session</button><button class="active" type="button" role="tab" aria-selected="true" data-route="upcoming">Upcoming</button><button type="button" role="tab" aria-selected="false" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings">Meeting settings</button></div>
+          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button type="button" role="tab" aria-selected="false" data-route="live">Live</button><button class="active" type="button" role="tab" aria-selected="true" data-route="upcoming">Upcoming</button><button type="button" role="tab" aria-selected="false" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings" title="Opens Settings › Meetings">Meeting settings ↗</button></div>
           <div class="plans-grid"><div id="plan-list" class="session-list" aria-label="Upcoming meetings"></div>
             <section class="pane plan-pane"><div id="plan-empty" class="plan-empty"><strong>Prepare a meeting before it starts.</strong><p>Give it a time, instructions, important items and material (notes, PDFs, Word files, images, voice notes). The assistant uses all of it for commentary and answers once you start the meeting from here.</p></div>
               <form id="plan-form" class="plan-form" hidden>
                 <div class="plan-row"><label class="plan-title-field">Title<input id="plan-title" maxlength="200" required placeholder="For example: Budget review with Ana"></label><label>When<input id="plan-when" type="datetime-local"></label><label>Reminder<select id="plan-reminder"><option value="">No reminder</option><option value="0">At the start</option><option value="5">5 minutes before</option><option value="10">10 minutes before</option><option value="15">15 minutes before</option><option value="30">30 minutes before</option><option value="60">1 hour before</option></select></label></div>
-                <label>Instructions for the assistant<textarea id="plan-instructions" rows="3" maxlength="32000" placeholder="What this meeting is about and how the assistant should help."></textarea></label>
+                <label>Instructions for the assistant<textarea id="plan-instructions" rows="3" data-prompt-picker data-prompt-optional data-prompt-place="Meetings"></textarea></label>
                 <div class="plan-block"><div class="plan-block-head"><h3>Important items</h3><button id="plan-suggest" type="button">Suggest items</button></div><p class="plan-hint">Always in the assistant’s mind. You can also add and tick them off during the meeting.</p><ul id="plan-items" class="plan-items"></ul><div id="plan-suggestions" class="plan-suggestions"></div><div class="items-add"><input id="plan-item-text" maxlength="500" placeholder="Add an item…" aria-label="Add an important item" autocomplete="off"><button id="plan-item-add" type="button">Add</button></div></div>
                 <div class="plan-block"><div class="plan-block-head"><h3>Material</h3><span class="plan-hint">Looked up when it matches what is being said.</span></div><div class="plan-material-add"><textarea id="plan-material-text" rows="2" placeholder="Paste notes, an agenda or an email…" aria-label="Material text"></textarea><div class="plan-material-buttons"><button id="plan-material-add" type="button">Add text</button><label class="file-button">Add files<input id="plan-files" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp,.gif,.bmp"></label><button id="plan-voice" type="button">Record a voice note</button></div></div><div id="plan-materials" class="plan-materials"></div></div>
                 <div class="plan-block"><div class="plan-block-head"><h3>Briefing</h3><button id="plan-briefing-write" type="button">Write from material</button></div><textarea id="plan-briefing" rows="5" maxlength="32000" placeholder="A short summary the assistant keeps in mind. Write it yourself or let the assistant draft it."></textarea></div>
@@ -428,14 +488,9 @@
           </div>
         </section>
         <section id="saved" class="page" hidden>
-          <div class="page-head"><div><small>MEETINGS / LIBRARY</small><h1>Saved sessions</h1></div><form id="search"><input id="query" aria-label="Search saved sessions" placeholder="Search sessions…"><button type="submit">Search</button></form></div>
-          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button type="button" role="tab" aria-selected="false" data-route="live">Live session</button><button type="button" role="tab" aria-selected="false" data-route="upcoming">Upcoming</button><button class="active" type="button" role="tab" aria-selected="true" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings">Meeting settings</button></div>
-          <div class="saved-grid"><div id="sessions" class="session-list" aria-label="Saved session list"></div><section class="pane saved-detail"><h2 id="saved-title">Select a session</h2><div id="saved-transcript" class="scroll-content"></div></section></div>
-        </section>
-        <section id="meeting-settings" class="page" hidden>
-          <div class="page-head"><div><small>MEETINGS / CONFIGURATION</small><h1>Meeting settings</h1></div></div>
-          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button type="button" role="tab" aria-selected="false" data-route="live">Live session</button><button type="button" role="tab" aria-selected="false" data-route="upcoming">Upcoming</button><button type="button" role="tab" aria-selected="false" data-route="saved">Saved sessions</button><button class="active" type="button" role="tab" aria-selected="true" data-route="meeting-settings">Meeting settings</button></div>
-          <div class="settings-grid"><section class="setting-card"><small>AUDIO</small><h2>Computer and microphone</h2><p>Both sources are captured when a meeting starts. Mute either one from the companion.</p><form id="devices-form" class="setting-form"><label for="output-device">Computer device</label><select id="output-device"><option value="">Windows default</option></select><label for="input-device">Microphone</label><select id="input-device"><option value="">Windows default</option></select><button type="submit">Save devices</button></form></section><section class="setting-card"><small>LIVE TEXT</small><h2>Lock in live text</h2><p>A pause in speech locks the text in right away. During nonstop speech it is locked in after this long. Applies from the next meeting.</p><form id="live-text-form" class="setting-form"><label for="live-text-lock-in">Lock in after</label><select id="live-text-lock-in"><option value="3">3 seconds</option><option value="5" selected>5 seconds (default)</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></form></section><section class="setting-card"><small>LANGUAGE</small><h2>Live translation</h2><form id="translation-form" class="setting-form"><label for="translation-language">Target language</label><select id="translation-language"><option value="">Off</option></select><label for="translation-model">Local model</label><select id="translation-model"><option value="">Choose an installed model</option></select><button type="submit">Save translation</button></form><p id="translation-notice"></p></section><section class="setting-card assistant-card"><small>ASSISTANT</small><h2>Meeting perspective</h2><form id="provider-form" class="setting-form"><label>Provider<select id="provider-kind"><option value="ollama">Local · Ollama</option><option value="openai">External · OpenAI</option><option value="anthropic">External · Anthropic</option></select></label><label>Answer model<input id="provider-model" placeholder="Installed local model or provider model"></label><label>Fallback local model<input id="provider-fallback" placeholder="Optional"></label><label>Endpoint<input id="provider-endpoint" placeholder="http://127.0.0.1:11434"></label><label>API key<input id="provider-key" type="password" autocomplete="new-password" placeholder="Leave blank to retain existing key"></label><label class="check-row"><input id="provider-clear-key" type="checkbox">Remove saved key</label><label>Meeting instructions<textarea id="provider-preset" rows="5" placeholder="How the assistant should help during this meeting. Type @ to insert a prompt." data-instruction-field></textarea></label><div class="provider-actions"><button type="submit">Save assistant</button><span id="provider-result" role="status"></span></div></form></section></div>
+          <div class="page-head"><div><small>MEETINGS</small><h1>Meetings</h1></div></div>
+          <div class="meeting-tabs" role="tablist" aria-label="Meetings"><button type="button" role="tab" aria-selected="false" data-route="live">Live</button><button type="button" role="tab" aria-selected="false" data-route="upcoming">Upcoming</button><button class="active" type="button" role="tab" aria-selected="true" data-route="saved">Saved sessions</button><button type="button" role="tab" aria-selected="false" data-route="meeting-settings" title="Opens Settings › Meetings">Meeting settings ↗</button></div>
+          <div class="co saved-grid" data-list="saved"><div class="lc"><form id="search" class="lc-top" role="search"><div class="lc-search"><input id="query" aria-label="Search saved sessions" placeholder="Search sessions…" autocomplete="off"></div><button type="button" class="lc-collapse" data-list-hide title="Hide list" aria-label="Hide the session list">‹</button></form><div id="sessions" class="lc-rows" role="list" aria-label="Saved sessions"></div></div><section class="pane saved-detail"><button type="button" class="co-show" data-list-show title="Show list" aria-label="Show the session list">›</button><div class="saved-head co-shift"><div class="saved-heading"><h2 id="saved-title">Select a session</h2><span id="saved-when" class="saved-when"></span></div><div id="saved-actions" class="saved-actions" hidden><button id="saved-ask" type="button" class="ghost-button" aria-haspopup="dialog" aria-expanded="false">Ask about it</button><button id="saved-download" type="button" aria-haspopup="menu" aria-expanded="false">Download ▾</button><section id="saved-ask-panel" class="saved-menu saved-ask-panel" role="dialog" aria-label="Ask about this meeting" hidden><div id="saved-ask-list" class="saved-ask-list" role="log"></div><form id="saved-ask-form" class="saved-ask-form"><label class="sr-only" for="saved-ask-text">Ask about this meeting</label><input id="saved-ask-text" placeholder="Ask about this meeting…" autocomplete="off" maxlength="12000"><button type="submit">Ask</button></form></section><div id="saved-download-menu" class="saved-menu" role="menu" hidden><button type="button" role="menuitem" data-export="markdown"><strong>Markdown (.md)</strong><small>Summary, items and transcript</small></button><button type="button" role="menuitem" data-export="text"><strong>Plain text (.txt)</strong></button><button type="button" role="menuitem" data-export="audio" id="saved-export-audio"><strong>Audio (.wav)</strong><small id="saved-audio-note">The kept recording</small></button></div></div></div><div id="saved-final-note" class="saved-note" hidden><p><span id="saved-final-text"></span></p><div id="saved-final-progress" class="live-progress" hidden><i></i></div></div><div id="saved-tabs" class="saved-tabs" role="tablist" aria-label="Transcript" hidden><button type="button" role="tab" data-saved-tab="final">Final</button><button type="button" role="tab" data-saved-tab="live">As heard live</button><button type="button" role="tab" data-saved-tab="summary">Summary</button></div><div id="saved-final" class="scroll-content saved-lines" hidden></div><div id="saved-transcript" class="scroll-content"></div><div id="saved-summary" class="scroll-content markdown saved-summary" hidden></div><p id="saved-footnote" class="saved-footnote" hidden>Dashed words changed from the live text. Hover one to see what was heard live.</p><div id="saved-export-result" class="saved-toast failed" role="alert" hidden><span id="saved-export-text"></span><button id="saved-export-close" type="button" aria-label="Dismiss">×</button></div></section></div>
         </section>
       </main>
     </div>
@@ -444,6 +499,26 @@
   <dialog id="inv-prompt" class="inv-dialog"><form method="dialog"><small id="inv-prompt-kicker">INVESTIGATION</small><h2 id="inv-prompt-title">Name</h2><textarea id="inv-prompt-input" rows="1"></textarea><p id="inv-prompt-error" class="inv-prompt-error" role="alert"></p><div class="dialog-actions"><button value="cancel" formnovalidate>Cancel</button><button value="confirm" class="primary" id="inv-prompt-confirm">Save</button></div></form></dialog>
   <dialog id="inv-export" class="inv-dialog inv-export-dialog"><form method="dialog"><small>EXPORT</small><h2>Markdown</h2><textarea id="inv-export-text" rows="16" readonly aria-label="Exported Markdown"></textarea><div class="dialog-actions"><span id="inv-export-result" role="status"></span><span class="inv-tab-spacer"></span><button type="button" id="inv-export-save">Save .md file</button><button type="button" id="inv-export-copy" class="primary">Copy</button><button value="cancel">Close</button></div></form></dialog>
   <dialog id="inv-shortcut" class="inv-dialog"><form method="dialog" id="inv-shortcut-form"><small>QUICK CAPTURE</small><h2>Send the clipboard here from anywhere</h2><p>Press the shortcut in any app. The clipboard’s text, link or image goes into the active investigation, and a small confirmation appears.</p><input id="inv-shortcut-input" readonly placeholder="Click here, then press the keys" aria-label="Quick-capture shortcut"><p id="inv-shortcut-status" class="inv-prompt-error" role="status"></p><div class="dialog-actions"><button type="button" id="inv-shortcut-off">Turn off</button><span class="inv-tab-spacer"></span><button value="cancel" formnovalidate>Cancel</button><button value="save" class="primary">Save shortcut</button></div></form></dialog>
+  <section id="per-app-panel" class="per-app-panel" role="dialog" aria-labelledby="per-app-title" hidden>
+    <div class="per-app-top"><div><small>DICTATION</small><h3 id="per-app-title">Per-app rules</h3></div><button id="per-app-close" type="button" class="per-app-x" title="Close" aria-label="Close per-app rules">×</button></div>
+    <div class="per-app-body">
+      <div class="per-app-side lc"><div id="per-app-list" class="lc-rows" role="list" aria-label="Apps with their own rules"></div><button id="per-app-add" type="button" class="per-app-add">+ Add an app</button></div>
+      <form id="profile-form" class="per-app-form">
+        <input id="profile-original" type="hidden">
+        <p id="per-app-empty" class="per-app-empty" hidden>No app has its own rules yet. Add an app to give it different formatting, language or insertion, or to block dictation there.</p>
+        <div id="per-app-fields" class="per-app-fields">
+          <label>Application<input id="profile-executable" required placeholder="application.exe" autocomplete="off"></label>
+          <div class="per-app-pair"><label>Formatting<select id="profile-style"><option value="raw">Raw</option><option value="light">Light</option><option value="balanced">Balanced</option><option value="strong">Strong</option><option value="structured">Structured · Markdown</option><option value="custom">Custom</option></select></label><label>Insertion<select id="profile-insertion"><option value="automatic">Automatic</option><option value="direct">Direct</option><option value="clipboard">Clipboard only</option></select></label></div>
+          <label>Language<input id="profile-language" placeholder="Use the default language" autocomplete="off"></label>
+          <label>Instructions<textarea id="profile-instructions" rows="5" data-prompt-picker data-prompt-default="format.balanced" data-prompt-place="Dictation"></textarea></label>
+          <label class="switch-row"><input id="profile-deny" class="switch" type="checkbox" role="switch">Block dictation in this app</label>
+          <div class="per-app-buttons"><button type="submit" class="primary">Save rule</button><button id="delete-profile" type="button" hidden>Delete rule</button><span id="profile-result" role="status"></span></div>
+        </div>
+      </form>
+    </div>
+  </section>
+  <div id="app-stop-panel" class="app-stop-panel" role="dialog" aria-label="Stop Phorminx" hidden><strong>Stop Phorminx</strong><p>Dictation, shortcuts and meeting capture stop until you open Phorminx again.</p><button type="button" id="app-stop-next">Stop</button></div>
+  <dialog id="app-stop-confirm" class="app-stop-confirm"><form method="dialog"><small>STOP PHORMINX</small><h2>Are you sure?</h2><p id="app-stop-detail">Phorminx closes completely. Open it again from the Start menu.</p><p id="app-stop-error" class="reinstall-error" role="alert"></p><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button type="button" id="app-stop-confirm-button" class="primary">Stop</button></div></form></dialog>
   <dialog id="setup-consent"><form method="dialog"><small>BEFORE CONTINUING</small><h2 id="setup-consent-title">Confirm setup</h2><div id="setup-consent-details"></div><div class="dialog-actions"><button value="cancel">Cancel</button><button id="setup-consent-confirm" value="confirm" class="primary">Confirm changes</button></div></form></dialog>
   <dialog id="bootstrap-consent"><form method="dialog"><small>BEFORE CONTINUING</small><h2>Prepare your local starter</h2><p>Phorminx will download verified speech assets, install Ollama and a small local language model, and install Vulkan if Windows needs it. Anything already installed is kept and skipped. Windows may ask for administrator approval for Vulkan. Existing text and settings are preserved; this can take several minutes and use substantial disk space.</p><div class="dialog-actions"><button value="cancel">Not now</button><button value="confirm" class="primary">Install starter</button></div></form></dialog>
   <dialog id="messaging-add-dialog" class="messaging-dialog"><form method="dialog"><small>ADD CONTACT</small><h2>Paste their invite</h2><p>Ask your contact for their invite (it looks like <code>name#…</code>). Both of you need Phorminx open; connecting over Tor can take a few minutes.</p><textarea id="messaging-invite-text" rows="4" autocomplete="off" spellcheck="false"></textarea><p id="messaging-add-result" role="status"></p><div class="dialog-actions"><button value="cancel">Cancel</button><button id="messaging-add-confirm" value="default" class="primary">Add contact</button></div></form></dialog>
