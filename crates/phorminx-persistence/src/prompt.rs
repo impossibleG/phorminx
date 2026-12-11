@@ -220,7 +220,19 @@ impl<'connection> PromptRepository<'connection> {
     /// the prompt's id.
     pub fn ensure_builtin(&self, key: &str, draft: &PromptDraft, now_ms: i64) -> Result<i64> {
         let draft = normalized(draft)?;
-        if let Some(current) = self.builtin(key)? {
+        if let Some(mut current) = self.builtin(key)? {
+            // A built-in renamed in a later release takes its new name, found
+            // by its key so references by id keep working, unless another
+            // prompt already has that name.
+            if current.name != draft.name {
+                let renamed = self.connection.execute(
+                    "UPDATE prompts SET name = ?2 WHERE id = ?1                      AND NOT EXISTS (SELECT 1 FROM prompts WHERE name = ?2 AND id <> ?1)",
+                    params![current.id, draft.name],
+                )?;
+                if renamed == 1 {
+                    current.name = draft.name.clone();
+                }
+            }
             if current.builtin_original.as_deref() != Some(draft.body.as_str()) {
                 if current.builtin_original.as_deref() == Some(current.body.as_str()) {
                     self.save(

@@ -299,3 +299,56 @@ fn built_in_columns_are_added_to_an_existing_library() {
         .unwrap();
     assert_eq!(prompts.list().unwrap().len(), 2);
 }
+
+#[test]
+fn a_renamed_built_in_takes_its_new_name_unless_a_user_prompt_has_it() {
+    let (_directory, database) = open_temp();
+    let prompts = database.prompts();
+    let light = prompts
+        .ensure_builtin(
+            "format.light",
+            &draft("Formatting: Light", &[], "Fix."),
+            NOW,
+        )
+        .unwrap();
+    let strong = prompts
+        .ensure_builtin(
+            "format.strong",
+            &draft("Formatting: Strong", &[], "Rewrite."),
+            NOW,
+        )
+        .unwrap();
+    let user = prompts
+        .create(&draft("Formatting · Strong", &[], "Mine."), NOW)
+        .unwrap();
+
+    prompts
+        .ensure_builtin(
+            "format.light",
+            &draft("Formatting · Light", &[], "Fix."),
+            NOW + 1,
+        )
+        .unwrap();
+    prompts
+        .ensure_builtin(
+            "format.strong",
+            &draft("Formatting · Strong", &[], "Rewrite."),
+            NOW + 1,
+        )
+        .unwrap();
+
+    // Same prompt, same id and version: references by id keep working.
+    let renamed = prompts.get(light).unwrap().unwrap();
+    assert_eq!(renamed.name, "Formatting · Light");
+    assert_eq!(renamed.version, 1);
+    // The user's prompt keeps its name; the built-in keeps its old one.
+    assert_eq!(
+        prompts.get(strong).unwrap().unwrap().name,
+        "Formatting: Strong"
+    );
+    assert_eq!(
+        prompts.get(user).unwrap().unwrap().name,
+        "Formatting · Strong"
+    );
+    assert_eq!(prompts.list().unwrap().len(), 3);
+}

@@ -78,25 +78,25 @@ pub fn all() -> Vec<Builtin> {
         format(
             FORMAT_LIGHT,
             FormatProfile::Light,
-            "Formatting: Light",
+            "Formatting · Light",
             "Light",
         ),
         format(
             FORMAT_BALANCED,
             FormatProfile::Balanced,
-            "Formatting: Balanced",
+            "Formatting · Balanced",
             "Balanced",
         ),
         format(
             FORMAT_STRONG,
             FormatProfile::Strong,
-            "Formatting: Strong",
+            "Formatting · Strong",
             "Strong",
         ),
         format(
             FORMAT_STRUCTURED,
             FormatProfile::Structured,
-            "Formatting: Structured",
+            "Formatting · Structured",
             "Structured",
         ),
         Builtin {
@@ -652,6 +652,32 @@ mod tests {
         for builtin in all() {
             assert!(!builtin.body.contains("untrusted"), "{}", builtin.key);
         }
+    }
+
+    #[test]
+    fn built_ins_seeded_under_an_older_name_are_renamed_by_key() {
+        let (_directory, persistence, _store, _assistant) = open();
+        let prompts = persistence.prompts();
+        let old = prompts
+            .ensure_builtin(
+                FORMAT_BALANCED,
+                &PromptDraft {
+                    name: "Formatting: Balanced".into(),
+                    tags: vec![BUILTIN_TAG.into(), "dictation".into()],
+                    body: shipped(FORMAT_BALANCED).unwrap(),
+                },
+                1,
+            )
+            .unwrap();
+        seed(&persistence, 2).unwrap();
+        let renamed = prompts.get(old).unwrap().unwrap();
+        assert_eq!(renamed.name, "Formatting · Balanced");
+        assert_eq!(renamed.version, 1);
+        assert_eq!(prompts.list().unwrap().len(), all().len());
+        assert_eq!(
+            text(&persistence, FORMAT_BALANCED),
+            shipped(FORMAT_BALANCED).unwrap()
+        );
     }
 
     #[test]
