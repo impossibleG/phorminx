@@ -155,13 +155,23 @@ function selectLayout(group, value) {
 // ---- Panels -------------------------------------------------------------
 
 function openPanel(name) {
+  byId('panel-caret').hidden = true;
   for (const button of document.querySelectorAll('[data-panel]')) {
     const open = button.dataset.panel === name && button.getAttribute('aria-expanded') !== 'true';
     button.setAttribute('aria-expanded', String(open));
     const panel = byId(`${button.dataset.panel}-panel`);
     panel.hidden = !open;
     if (open) {
-      panel.style.top = `${document.querySelector('.cmp-head').offsetHeight + 4}px`;
+      // As drawn: the panel hangs 5px under the header, with a small pointer
+      // centred under the button that opened it.
+      const top = document.querySelector('.cmp-head').offsetHeight + 5;
+      panel.style.top = `${top}px`;
+      const caret = byId('panel-caret');
+      const box = button.getBoundingClientRect();
+      const frameBox = document.querySelector('.cmp').getBoundingClientRect();
+      caret.style.top = `${top - 7}px`;
+      caret.style.left = `${Math.round(box.left - frameBox.left + box.width / 2 - 7)}px`;
+      caret.hidden = false;
       if (name === 'items') byId('items-text').focus();
       if (name === 'commentary') void aiSetup?.refresh();
     }
@@ -169,6 +179,7 @@ function openPanel(name) {
 }
 
 function closePanels() {
+  byId('panel-caret').hidden = true;
   for (const button of document.querySelectorAll('[data-panel][aria-expanded=true]')) {
     button.setAttribute('aria-expanded', 'false');
     byId(`${button.dataset.panel}-panel`).hidden = true;
@@ -220,7 +231,17 @@ function messageLabel(line) {
   return 'ANSWER';
 }
 
-function renderMessage(entry, meeting) {
+// A question and the answer that follows it share one card, as drawn.
+function answerParts(line) {
+  if (!line.text) return [node('p', '', line.status === 'waiting' ? 'Thinking…' : '')];
+  const body = node('div', 'markdown');
+  body.append(renderMarkdown(line.text));
+  const parts = [body];
+  if (line.status === 'failed' || line.status === 'stopped') parts.push(node('div', 'status', line.status));
+  return parts;
+}
+
+function renderMessage(entry, meeting, answer = null) {
   const line = entry.message;
   const commentary = line.kind === 'commentary';
   const card = node('div', `cmp-card ${line.role === 'You' ? 'question' : commentary ? 'commentary' : 'answer'}`);
@@ -250,6 +271,7 @@ function renderMessage(entry, meeting) {
     card.append(button);
   }
   if (line.status === 'failed' || line.status === 'stopped') card.append(node('div', 'status', line.status));
+  if (answer) card.append(...answerParts(answer.message));
   return card;
 }
 
@@ -265,9 +287,15 @@ function renderStream(meeting) {
   let lastLine = -1;
   entries.forEach((entry, index) => { if (entry.type === 'line') lastLine = index; });
   const rows = document.createDocumentFragment();
+  const isAnswer = (entry) => entry?.type === 'message' && entry.message.role !== 'You' && entry.message.kind !== 'commentary';
+  let skip = -1;
   entries.forEach((entry, index) => {
+    if (index === skip) return;
     if (entry.type === 'line') rows.append(renderLine({...entry, isLast: index === lastLine}, meeting));
-    else if (entry.type === 'message') rows.append(renderMessage(entry, meeting));
+    else if (entry.type === 'message' && entry.message.role === 'You' && isAnswer(entries[index + 1])) {
+      skip = index + 1;
+      rows.append(renderMessage(entry, meeting, entries[index + 1]));
+    } else if (entry.type === 'message') rows.append(renderMessage(entry, meeting));
     else if (entry.type === 'provisional') rows.append(node('div', 'cmp-provisional', entry.text));
     else if (entry.type === 'listening') {
       const tail = node('div', 'cmp-listening');
@@ -451,7 +479,7 @@ function renderTranslation(meeting) {
   }
   const modelName = window.PhorminxAiSetup?.translationModelName(meeting.translationModel) || meeting.translationModel;
   byId('translation-detail').textContent = meeting.translationModel
-    ? `Uses ${modelName}. Change it in Settings › Models.`
+    ? `Uses ${modelName}${modelName === meeting.translationModel ? ' on this PC' : ''}. Change it in Settings › Models.`
     : 'Choose a translation model in Settings › Models.';
   const button = byId('translation-toggle');
   button.querySelector('.badge-dot').hidden = !meeting.translationActive;

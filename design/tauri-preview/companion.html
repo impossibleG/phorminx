@@ -20,7 +20,7 @@
       <header class="cmp-head">
         <div class="cmp-row">
           <div class="cmp-name">
-            <div class="cmp-kicker"><span class="rec" id="record-dot"></span><span id="record-status">READY</span><span class="cmp-elapsed" id="elapsed">00:00</span><span class="cmp-sending" id="ai-link-sending" hidden></span></div>
+            <div class="cmp-kicker"><span class="rec" id="record-dot"></span><span class="cmp-state"><span id="record-status">READY</span> <span class="cmp-elapsed" id="elapsed">00:00</span></span><span class="cmp-sending" id="ai-link-sending" hidden></span></div>
             <strong class="cmp-title" id="session-title">Untitled session</strong>
           </div>
           <div class="cmp-actions">
@@ -87,6 +87,8 @@
         </div>
         <p class="cmp-hint" id="translation-detail"></p>
       </section>
+
+      <i class="cmp-caret" id="panel-caret" aria-hidden="true" hidden></i>
 
       <div class="cmp-end" id="end-card" role="status" hidden>
         <strong>Meeting saved</strong>
