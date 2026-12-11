@@ -136,6 +136,10 @@ fn publish(shared: &Shared, revision: u64, update: MeetingMemoryUpdate) {
 /// Deterministic, Unicode-safe fallback; never blanks a session title.
 pub fn fallback_title(text: &str) -> String {
     let title = text
+        .lines()
+        .map(without_stamp)
+        .collect::<Vec<_>>()
+        .join(" ")
         .split_whitespace()
         .take(9)
         .collect::<Vec<_>>()
@@ -144,6 +148,22 @@ pub fn fallback_title(text: &str) -> String {
         "Meeting".into()
     } else {
         title.chars().take(80).collect()
+    }
+}
+/// Saved segments start with their source time, such as
+/// "[41:20.000 · Computer audio] "; a title never shows it.
+fn without_stamp(line: &str) -> &str {
+    let line = line.trim_start();
+    let Some(rest) = line.strip_prefix('[') else {
+        return line;
+    };
+    match rest.split_once(']') {
+        Some((stamp, after))
+            if stamp.starts_with(|c: char| c.is_ascii_digit()) && stamp.contains(':') =>
+        {
+            after
+        }
+        _ => line,
     }
 }
 fn clean_title(text: &str) -> Option<String> {
@@ -540,6 +560,11 @@ mod tests {
     #[test]
     fn fallback_is_bounded_and_unicode_safe() {
         assert_eq!(fallback_title(" \n "), "Meeting");
+        assert_eq!(
+            fallback_title("[41:20.000 · Computer audio] The Q1 number\n[41:31.200 · You] Is that"),
+            "The Q1 number Is that"
+        );
+        assert_eq!(fallback_title("[draft] notes"), "[draft] notes");
         assert_eq!(
             fallback_title("  Budget\nreview    for next month"),
             "Budget review for next month"

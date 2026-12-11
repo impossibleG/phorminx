@@ -675,10 +675,29 @@ impl<'a> MeetingRepository<'a> {
     }
 }
 
+/// Titles saved before 0.2.10 could start with the first segment's source
+/// time, such as "[41:20.000 · Computer audio] The Q1 number"; they are shown
+/// without it.
+pub fn shown_title(title: String) -> String {
+    let Some(rest) = title.trim_start().strip_prefix('[') else {
+        return title;
+    };
+    match rest.split_once(']') {
+        Some((stamp, after))
+            if stamp.starts_with(|c: char| c.is_ascii_digit())
+                && stamp.contains(':')
+                && !after.trim().is_empty() =>
+        {
+            after.trim_start().to_owned()
+        }
+        _ => title,
+    }
+}
+
 fn meeting_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MeetingRecord> {
     Ok(MeetingRecord {
         id: r.get(0)?,
-        title: r.get(1)?,
+        title: shown_title(r.get(1)?),
         source: r.get(2)?,
         created_at_ms: r.get(3)?,
         updated_at_ms: r.get(4)?,
@@ -703,4 +722,20 @@ fn bounded(field: &'static str, text: &str, max_bytes: usize) -> Result<()> {
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_title;
+
+    #[test]
+    fn old_titles_are_shown_without_the_source_time() {
+        assert_eq!(
+            shown_title("[41:20.000 · Computer audio] The Q1 number".into()),
+            "The Q1 number"
+        );
+        assert_eq!(shown_title("[draft] notes".into()), "[draft] notes");
+        assert_eq!(shown_title("[12:00 · You]".into()), "[12:00 · You]");
+        assert_eq!(shown_title("Budget review".into()), "Budget review");
+    }
 }

@@ -176,7 +176,7 @@ impl<'a> HomeRepository<'a> {
         let rows = statement.query_map(params![since_ms, limit.min(100) as i64], |row| {
             Ok(HomeMeeting {
                 id: row.get(0)?,
-                title: clip(&row.get::<_, String>(1)?),
+                title: clip(&crate::meeting::shown_title(row.get(1)?)),
                 created_at_ms: row.get(2)?,
                 ended_at_ms: row.get(3)?,
                 has_final: row.get(4)?,
