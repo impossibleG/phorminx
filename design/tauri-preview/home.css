@@ -11,7 +11,7 @@
   --hm-badge-fg:#5b3d22;--hm-badge-bg:rgba(129,80,38,.10);--hm-good:#4f7a55;--hm-warn:#a8691f;--hm-idle:#8a8f93;--hm-rec:#b4433b;
   --hm-key:#f7f5f0;--hm-keyline:#a5a39d;--hm-soft:#efece6;--hm-panel:#eae7e0}
 
-#home{display:flex;flex-direction:column;min-height:0}
+#home{display:flex;flex-direction:column;min-height:0}#home[hidden]{display:none}
 #home .page-head{padding-bottom:22px;border-bottom:1px solid var(--hm-line)}
 .home-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;color:var(--hm-text);font-size:12px}
 #home .hm-muted{color:var(--hm-muted)}
