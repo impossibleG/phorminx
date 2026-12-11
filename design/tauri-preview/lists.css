@@ -85,8 +85,8 @@
 @media(max-width:820px){.co{grid-template-columns:minmax(0,1fr)}.co > .lc{max-height:260px}}
 
 /* A checkbox drawn as a switch */
-.switch-row{display:flex!important;flex-direction:row!important;align-items:center;gap:10px!important;color:var(--lc-text)!important;font-size:12px!important;cursor:pointer}
-:root .switch-row > input.switch{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:34px;height:20px;min-height:0;border-radius:10px;background:var(--lc-input-line);border:0;margin:0;padding:0;cursor:pointer}
+.lexicon-fields > .switch-row,.per-app-fields > .switch-row{display:flex!important;flex-direction:row!important;align-items:center;gap:10px!important;color:var(--lc-text)!important;font-size:12px!important;cursor:pointer}
+:root .switch-row > input.switch{opacity:1;appearance:none;-webkit-appearance:none;position:relative;flex:none;width:34px;height:20px;min-height:0;border-radius:10px;background:var(--lc-input-line);border:0;margin:0;padding:0;cursor:pointer}
 :root .switch-row > input.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:7px;background:#e8e5dd;transition:left .15s}
 :root .switch-row > input.switch:checked{background:var(--lc-accent)}
 :root .switch-row > input.switch:checked::after{left:17px;background:var(--lc-on-accent)}
@@ -106,7 +106,7 @@
 .lexicon-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px;max-width:640px}
 .lexicon-fields > label{display:flex;flex-direction:column;gap:7px;color:var(--lc-soft);font-size:11px}
 :root .lexicon-fields > label > input:not(.switch),:root .lexicon-fields > label > select{width:100%;box-sizing:border-box;background:var(--lc-input);color:var(--lc-text);border:1px solid var(--lc-input-line);border-radius:4px;padding:9px 10px;font-size:12px;min-height:34px}
-.lexicon-fields > .switch-row{align-self:end;padding-bottom:6px}
+.lexicon-fields > .switch-row{align-self:end;padding:0 0 6px}
 .lexicon-buttons,.per-app-buttons{display:flex;align-items:center;gap:8px;margin-top:22px}
 .lexicon-buttons [role="status"],.per-app-buttons [role="status"]{font-size:11.5px;color:var(--lc-ok);margin-left:6px}
 :root .lexicon-editor .lexicon-buttons > button.primary,:root .per-app-form .per-app-buttons > button.primary{background:var(--lc-accent);border-color:var(--lc-accent);color:var(--lc-on-accent);font-weight:600}
@@ -142,7 +142,7 @@
 .per-app-fields label{display:flex;flex-direction:column;gap:7px;color:var(--lc-soft);font-size:11px}
 .per-app-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 :root .per-app-fields label > input:not(.switch),:root .per-app-fields label > select,:root .per-app-fields label > textarea{width:100%;box-sizing:border-box;background:var(--lc-input);color:var(--lc-text);border:1px solid var(--lc-input-line);border-radius:4px;padding:9px 10px;font-size:12px;min-height:34px}
-.per-app-fields > .switch-row{align-self:flex-start}
+.per-app-fields > .switch-row{align-self:flex-start;padding:0}
 .per-app-buttons{margin-top:4px}
 /* The instructions preview stays one line here, so the panel keeps its height */
 .per-app-fields .prompt-picker{min-height:0;gap:8px;line-height:normal}
