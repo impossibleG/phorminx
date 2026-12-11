@@ -179,11 +179,11 @@ pub fn assistant_usages(
 ) -> Vec<String> {
     let mut usages = Vec::new();
     if refers_to(&config.preset, prompt) {
-        usages.push("Meeting assistant instructions".to_owned());
+        usages.push("Settings › Meetings › Default instructions".to_owned());
     }
     for action in &config.actions {
         if refers_to(&action.payload_prompt, prompt) {
-            usages.push(format!("Action \u{201c}{}\u{201d}", action.name));
+            usages.push(format!("Actions › {}", action.name));
         }
     }
     usages
@@ -263,8 +263,8 @@ mod tests {
         assert_eq!(
             assistant_usages(&config, &target),
             [
-                "Meeting assistant instructions",
-                "Action \u{201c}Notes\u{201d}"
+                "Settings › Meetings › Default instructions",
+                "Actions › Notes"
             ]
         );
         assert!(assistant_usages(&config, &prompt(6, "Other")).is_empty());

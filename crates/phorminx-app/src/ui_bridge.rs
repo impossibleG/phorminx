@@ -920,7 +920,7 @@ impl UiBridge {
             .as_deref()
             .is_some_and(|text| crate::prompts::refers_to(text, &prompt))
         {
-            usages.push("Dictation custom formatting".to_owned());
+            usages.push("Settings › Dictation › Custom".to_owned());
         }
         for profile in self
             .persistence
@@ -933,7 +933,7 @@ impl UiBridge {
                 .as_deref()
                 .is_some_and(|text| crate::prompts::refers_to(text, &prompt))
             {
-                usages.push(format!("Profile for {}", profile.executable.as_str()));
+                usages.push(format!("Per-app rules › {}", profile.executable.as_str()));
             }
         }
         Ok(usages)
@@ -2475,14 +2475,14 @@ mod tests {
         }
         assert_eq!(
             test.bridge.prompt_usages(lists).unwrap(),
-            ["Dictation custom formatting", "Profile for code.exe"]
+            ["Settings › Dictation › Custom", "Per-app rules › code.exe"]
         );
         let prompt = test.bridge.prompts().unwrap().remove(0);
         assert_eq!(
             crate::prompts::assistant_usages(&config, &prompt),
             [
-                "Meeting assistant instructions",
-                "Action \u{201c}Notes\u{201d}"
+                "Settings › Meetings › Default instructions",
+                "Actions › Notes"
             ]
         );
 

@@ -21,6 +21,7 @@
   <script src="lists.js" defer></script>
   <link rel="stylesheet" href="settings-layout.css">
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="prompts-page.css">
   <link rel="stylesheet" href="messages-compose.css">
   <script src="markdown.js" defer></script>
   <script src="transcript-lines.js" defer></script>
@@ -117,25 +118,36 @@
           </div>
         </section>
         <section id="prompts" class="page" hidden>
-          <div class="page-head"><div><small>INSTRUCTIONS</small><h1>Prompts</h1></div><button id="new-prompt" type="button" class="primary">New prompt</button></div>
-          <p class="page-intro">Reusable instructions, the built-in ones too. Every prompt field in Phorminx picks one from here and always uses the latest version saved here.</p>
-          <div class="prompts-layout">
-            <div class="prompts-browser">
-              <input id="prompt-query" aria-label="Search prompts" placeholder="Search prompts…" autocomplete="off">
-              <div id="prompt-tags" class="prompt-tag-filter" aria-label="Filter by tag"></div>
-              <div id="prompt-list" class="record-list"></div>
+          <div id="prompts-list-view" class="prompts-view">
+            <div class="page-head"><div><small>INSTRUCTIONS</small><h1>Prompts</h1></div><button id="new-prompt" type="button" class="primary">New prompt</button></div>
+            <p class="page-intro">Reusable instructions, the built-in ones too. Every prompt field in Phorminx picks one from here and always uses the latest version saved here.</p>
+            <div class="lc full prompts-lc">
+              <div class="lc-top"><div class="lc-search has-filter"><input id="prompt-query" aria-label="Search prompts" placeholder="Search prompts…" autocomplete="off"><button id="prompt-filter" type="button" class="lc-filter" title="Filters" aria-haspopup="dialog" aria-expanded="false" aria-controls="prompt-filter-panel"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/></svg><i hidden></i></button></div></div>
+              <div id="prompt-list" class="lc-rows" role="list" aria-label="Prompts"></div>
+              <div id="prompt-filter-panel" class="lc-panel pf-panel" role="dialog" aria-label="Show prompts" hidden>
+                <div class="pf-head"><div><small>FILTER</small><h4>Show prompts</h4></div><button id="prompt-filter-close" type="button" class="pf-close" aria-label="Close">×</button></div>
+                <div class="pf-sec"><span>Tags: prompts that have all of these</span><div id="prompt-tags" class="pf-tags" role="group" aria-label="Tags"></div></div>
+                <div class="pf-sec"><span>Source</span><div class="pf-seg" role="group" aria-label="Source"><button type="button" data-prompt-source="all" aria-pressed="true">All</button><button type="button" data-prompt-source="builtin" aria-pressed="false">Built-in only</button><button type="button" data-prompt-source="mine" aria-pressed="false">Mine only</button></div></div>
+                <div class="pf-foot"><span id="prompt-filter-count" role="status"></span><button id="prompt-filter-clear" type="button" class="pf-link">Clear</button><button id="prompt-filter-done" type="button" class="pf-done">Done</button></div>
+              </div>
             </div>
-            <article class="record-detail prompt-editor">
-              <form id="prompt-form" class="action-form">
-                <input id="prompt-id" type="hidden">
-                <label>Name<input id="prompt-name" maxlength="80" required placeholder="Meeting notes"></label>
-                <label>Tags<input id="prompt-tags-input" placeholder="work, email" autocomplete="off"></label>
-                <label>Instructions<textarea id="prompt-body" rows="9" maxlength="32000" required placeholder="What the model should do"></textarea></label>
-                <div id="prompt-meta" class="prompt-editor-meta"></div>
-                <div class="action-form-buttons"><button type="submit" class="primary">Save version</button><button id="reset-prompt" type="button" hidden>Reset to original</button><button id="delete-prompt" type="button" hidden>Delete prompt</button><span id="prompt-result" role="status"></span></div>
-              </form>
-              <section class="prompt-versions" aria-labelledby="prompt-versions-title"><h2 id="prompt-versions-title">Versions</h2><div id="prompt-versions"></div></section>
-            </article>
+          </div>
+          <div id="prompts-editor-view" class="prompts-view" hidden>
+            <div class="page-head"><div><small>INSTRUCTIONS / EDITOR</small><h1 class="pe-head-title"><span id="prompt-editor-title">New prompt</span><span id="prompt-editor-badge" class="pe-badge" hidden>Built-in</span></h1></div><button id="prompt-back" type="button">← Back to prompts</button></div>
+            <div class="pe-grid">
+              <div class="pe-card">
+                <form id="prompt-form" class="pe-form">
+                  <input id="prompt-id" type="hidden">
+                  <div class="pe-label"><label for="prompt-name">Name</label><input id="prompt-name" maxlength="80" required placeholder="Meeting notes"><div id="prompt-name-locked" class="pe-locked" hidden><span></span><em>Built-in names stay fixed</em></div></div>
+                  <div class="pe-label"><label for="prompt-tags-input">Tags</label><div id="prompt-pills" class="pe-pills"><input id="prompt-tags-input" placeholder="Add a tag" autocomplete="off"></div><span class="pe-faint">Enter or comma adds a tag · × removes it</span></div>
+                  <div class="pe-label pe-full"><label for="prompt-body">Instructions</label><textarea id="prompt-body" rows="9" maxlength="32000" required placeholder="What the model should do"></textarea></div>
+                  <div id="prompt-meta" class="pe-meta pe-full"></div>
+                  <div class="pe-buttons pe-full"><button type="submit" class="primary">Save version</button><button id="reset-prompt" type="button" hidden>Reset to original</button><span id="prompt-dirty" class="pe-muted" hidden>Unsaved changes</span><button id="delete-prompt" type="button" class="pe-right" hidden>Delete prompt</button></div>
+                  <p id="prompt-result" class="pe-full" role="status"></p>
+                </form>
+              </div>
+              <section class="pe-card pe-vers" aria-labelledby="prompt-versions-title"><small>HISTORY</small><h3 id="prompt-versions-title">Versions</h3><div id="prompt-versions"></div><p class="pe-hint">Every save keeps a version. Restoring saves it again as the newest.</p></section>
+            </div>
           </div>
         </section>
         <section id="models" class="page" hidden>

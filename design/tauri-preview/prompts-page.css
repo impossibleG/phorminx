@@ -1,0 +1,85 @@
+/* Prompts (layout round 3, screens 8, 11 and 12): the list on the shared
+   list, its filter panel, and the editor page. Every rule is scoped to
+   #prompts so nothing here reaches another page. */
+#prompts{--pp-card:#171b1e;--pp-field:#101416;--pp-float:#1d2225;--pp-line:#30363b;--pp-fline:#394046;--pp-text:#e8e5dd;--pp-muted:#a8adb0;--pp-faint:#858c90;
+  --pp-kicker:#c69767;--pp-accent:#c69767;--pp-pbg:#c69767;--pp-pfg:#0e1113;--pp-panel:#171b1e;--pp-soft:#13171a;--pp-good:#7d9d80;
+  --pp-badge-fg:#ecd6bf;--pp-badge-bg:rgba(198,151,103,.14);--pp-shadow:0 14px 36px rgba(0,0,0,.5)}
+:root[data-theme="light"] #prompts{--pp-card:#eae7e0;--pp-field:#f7f5f0;--pp-float:#f7f5f0;--pp-line:#b9b7b0;--pp-fline:#a5a39d;--pp-text:#202326;--pp-muted:#555b60;--pp-faint:#6f767a;
+  --pp-kicker:#c69767;--pp-accent:#815026;--pp-pbg:#815026;--pp-pfg:#fff;--pp-panel:#eae7e0;--pp-soft:#efece6;--pp-good:#4f7a55;
+  --pp-badge-fg:#5b3d22;--pp-badge-bg:rgba(129,80,38,.10);--pp-shadow:0 14px 36px rgba(0,0,0,.16)}
+
+#prompts .prompts-view{display:flex;flex-direction:column;flex:1;min-height:0}
+#prompts .prompts-view[hidden]{display:none}
+#prompts .prompts-lc{position:relative;margin-top:12px}
+
+/* filter panel (screen 11) */
+#prompts .lc-panel.pf-panel{width:340px;gap:12px;padding:14px 14px 12px;background:var(--pp-float);border-color:var(--pp-fline);box-shadow:var(--pp-shadow)}
+#prompts .pf-head{display:flex;justify-content:space-between;align-items:flex-start}
+#prompts .pf-head small{font-size:9px;letter-spacing:.12em;color:var(--pp-kicker)}
+#prompts .pf-head h4{margin:3px 0 0;font-size:15px;font-weight:500;color:var(--pp-text)}
+#prompts .pf-head .pf-close{min-height:0;margin:0;padding:0 2px;border:0;background:transparent;color:var(--pp-muted);font-size:18px;line-height:1;cursor:pointer}
+#prompts .pf-sec>span{display:block;margin-bottom:7px;color:var(--pp-muted);font-size:10.5px}
+#prompts .pf-tags{display:flex;flex-wrap:wrap;gap:6px}
+#prompts .pf-tags .pf-tag{display:inline-flex;align-items:center;gap:5px;min-height:0;margin:0;border:1px solid var(--pp-fline);border-radius:999px;background:var(--pp-field);color:var(--pp-muted);padding:3px 10px;font:11px "Segoe UI",Arial,sans-serif;cursor:pointer}
+#prompts .pf-tags .pf-tag i{font-style:normal;color:var(--pp-faint);font-size:10px}
+#prompts .pf-tags .pf-tag.pf-on{border-color:var(--pp-accent);color:var(--pp-badge-fg);background:var(--pp-badge-bg)}
+#prompts .pf-tags .pf-tag.pf-on::before{content:"✓";font-size:10px}
+#prompts .pf-none{color:var(--pp-faint);font-size:11px}
+#prompts .pf-seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--pp-fline);border-radius:5px;overflow:hidden}
+#prompts .pf-seg>button{min-height:0;margin:0;border:0;border-radius:0;padding:7px 0;text-align:center;font:11px "Segoe UI",Arial,sans-serif;color:var(--pp-muted);background:var(--pp-field);cursor:pointer}
+#prompts .pf-seg>button+button{border-left:1px solid var(--pp-fline)}
+#prompts .pf-seg>button[aria-pressed="true"]{background:var(--pp-badge-bg);color:var(--pp-text);font-weight:600;box-shadow:inset 0 -2px 0 var(--pp-accent)}
+#prompts .pf-foot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--pp-line);padding-top:10px}
+#prompts .pf-foot>span{margin-right:auto;color:var(--pp-faint);font-size:11px}
+#prompts .pf-foot>button{min-height:0;margin:0;border-radius:4px;font:11.5px "Segoe UI",Arial,sans-serif;cursor:pointer}
+#prompts .pf-foot .pf-link{border:1px solid transparent;background:transparent;color:var(--pp-accent);padding:8px 4px}
+#prompts .pf-foot .pf-done{border:1px solid var(--pp-pbg);background:var(--pp-pbg);color:var(--pp-pfg);font-weight:600;padding:5px 9px;font-size:10.5px}
+
+/* editor page (screen 12) */
+#prompts .pe-head-title{display:flex;align-items:center;gap:10px}
+#prompts .pe-badge{display:inline-block;border:1px solid var(--pp-accent);border-radius:999px;color:var(--pp-badge-fg);background:var(--pp-badge-bg);padding:0 7px;font-size:10px;letter-spacing:.04em;line-height:1.6;font-weight:500;vertical-align:5px}
+#prompts .pe-badge[hidden]{display:none}
+#prompts .pe-grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px;margin-top:22px;align-items:start;overflow:auto;min-height:0}
+#prompts .pe-card{background:var(--pp-card);border:1px solid var(--pp-line);padding:23px;min-width:0}
+#prompts .pe-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 18px;margin:0;padding:0}
+#prompts .pe-form .pe-full{grid-column:1/-1}
+#prompts .pe-label{display:flex;flex-direction:column;gap:7px;min-width:0;color:var(--pp-muted);font-size:11px}
+#prompts .pe-label>label{color:var(--pp-muted);font-size:11px}
+#prompts .pe-form input:not([type="hidden"]),#prompts .pe-form textarea{width:100%;margin:0;border:1px solid var(--pp-fline);border-radius:4px;background:var(--pp-field);color:var(--pp-text);padding:9px 10px;font:12px/1.45 "Segoe UI",Arial,sans-serif}
+#prompts .pe-form textarea{min-height:190px;resize:vertical}
+#prompts .pe-form input[hidden]{display:none}
+#prompts .pe-locked{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;border:1px solid var(--pp-line);border-radius:4px;background:var(--pp-soft);padding:9px 10px;font-size:12px;color:var(--pp-text)}
+#prompts .pe-locked[hidden]{display:none}
+#prompts .pe-locked em{flex-basis:100%;font-style:normal;color:var(--pp-faint);font-size:10.5px}
+#prompts .pe-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:39px;border:1px solid var(--pp-fline);border-radius:4px;background:var(--pp-field);padding:5px 7px;cursor:text}
+#prompts .pe-pills:focus-within{border-color:var(--pp-accent);box-shadow:0 0 0 2px var(--pp-badge-bg)}
+#prompts .pe-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--pp-fline);border-radius:999px;background:var(--pp-panel);padding:2px 4px 2px 10px;font-size:11px;color:var(--pp-text)}
+#prompts .pe-pill>button{display:grid;place-items:center;width:16px;height:16px;min-height:0;margin:0;padding:0;border:0;border-radius:50%;background:transparent;font-size:12px;line-height:1;color:var(--pp-muted);cursor:pointer}
+#prompts .pe-pill>button:hover,#prompts .pe-pill>button:focus-visible{background:var(--pp-fline);color:var(--pp-text)}
+#prompts .pe-form .pe-pills>input{flex:1;min-width:80px;width:auto;border:0;background:transparent;padding:3px 2px;outline:0;box-shadow:none}
+#prompts .pe-faint{color:var(--pp-faint);font-size:10.5px}
+#prompts .pe-meta{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--pp-faint);font-size:11px}
+#prompts .pe-meta b{color:var(--pp-muted);font-weight:500}
+#prompts .pe-buttons{display:flex;align-items:center;gap:8px}
+#prompts .pe-buttons>button,#prompts .pe-ver>button{display:inline-flex;align-items:center;min-height:0;margin:0;border:1px solid var(--pp-fline);background:var(--pp-panel);color:var(--pp-text);border-radius:4px;padding:8px 12px;font:11.5px "Segoe UI",Arial,sans-serif;white-space:nowrap;cursor:pointer}
+#prompts .pe-buttons>button.primary{background:var(--pp-pbg);border-color:var(--pp-pbg);color:var(--pp-pfg);font-weight:600}
+#prompts .pe-buttons>button[hidden]{display:none}
+#prompts .pe-buttons .pe-right{margin-left:auto}
+#prompts .pe-muted{color:var(--pp-muted);margin-left:6px;font-size:12px}
+#prompts .pe-muted[hidden]{display:none}
+#prompts #prompt-result{margin:0;color:var(--pp-muted);font-size:11.5px}
+#prompts #prompt-result:empty{display:none}
+#prompts .pe-vers{display:flex;flex-direction:column}
+#prompts .pe-vers>small{display:block;font-size:9px;letter-spacing:.12em;color:var(--pp-kicker)}
+#prompts .pe-vers h3{margin:8px 0 12px;font-size:15px;font-weight:500;color:var(--pp-text)}
+#prompts .pe-ver{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:11px 0;border-top:1px solid var(--pp-line)}
+#prompts .pe-ver strong{font-size:12px;font-weight:600;color:var(--pp-text)}
+#prompts .pe-ver small{grid-column:1;color:var(--pp-faint);font-size:10.5px}
+#prompts .pe-ver>button{grid-row:1/3;grid-column:2;align-self:center;padding:5px 9px;font-size:10.5px}
+#prompts .pe-ver-tag{margin-left:8px;border:1px solid var(--pp-fline);color:var(--pp-muted);border-radius:999px;padding:0 6px;font-size:9px;font-weight:500;vertical-align:1px}
+#prompts .pe-ver-tag.pe-ver-current{border-color:var(--pp-good);color:var(--pp-good)}
+#prompts .pe-ver-body{grid-column:1/-1;margin:6px 0 0;white-space:pre-wrap;font:12px/1.5 "Segoe UI",Arial,sans-serif;color:var(--pp-muted);background:var(--pp-field);border:1px solid var(--pp-line);border-radius:4px;padding:9px 10px;max-height:260px;overflow:auto}
+#prompts .pe-ver-body[hidden]{display:none}
+#prompts .pe-hint{margin:12px 0 0;color:var(--pp-muted);font-size:11px;line-height:1.5}
+#prompts .pe-empty{margin:4px 0 0;color:var(--pp-faint);font-size:11px}
+@media(max-width:900px){#prompts .pe-grid{grid-template-columns:minmax(0,1fr)}}

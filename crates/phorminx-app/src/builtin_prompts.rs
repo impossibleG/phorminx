@@ -72,7 +72,7 @@ pub fn all() -> Vec<Builtin> {
             .default_instruction()
             .expect("built-in formatting profiles have instructions")
             .into(),
-        used_by: format!("Dictation ({label} formatting)"),
+        used_by: format!("Dictation formatting ({label})"),
     };
     let mut prompts = vec![
         format(
@@ -549,23 +549,23 @@ pub fn usages(
     let library = persistence.prompts().list().unwrap_or_default();
     let mut fields: Vec<(String, String)> = Vec::new();
     if let Some(text) = custom_instructions {
-        fields.push(("Dictation (Custom formatting)".into(), text.into()));
+        fields.push(("Settings › Dictation › Custom".into(), text.into()));
     }
     if let Some(config) = assistant {
         fields.push((
-            "Meetings (default instructions)".into(),
+            "Settings › Meetings › Default instructions".into(),
             config.preset.clone(),
         ));
         for action in &config.actions {
             fields.push((
-                format!("Action \u{201c}{}\u{201d}", action.name),
+                format!("Actions › {}", action.name),
                 action.payload_prompt.clone(),
             ));
         }
     }
     for profile in persistence.app_profiles().list().unwrap_or_default() {
         if let Some(text) = profile.custom_instructions {
-            fields.push((format!("Profile for {}", profile.executable.as_str()), text));
+            fields.push((format!("Per-app rules › {}", profile.executable.as_str()), text));
         }
     }
     for plan in persistence
@@ -574,7 +574,7 @@ pub fn usages(
         .unwrap_or_default()
     {
         fields.push((
-            format!("Meeting \u{201c}{}\u{201d}", plan.title.trim()),
+            format!("Upcoming meetings › {}", plan.title.trim()),
             plan.instructions,
         ));
     }
@@ -597,7 +597,7 @@ pub fn usages(
         // Prompts that include this one with @[Name].
         for other in &library {
             if other.id != prompt.id && crate::prompts::refers_to(&other.body, prompt) {
-                places.push(format!("Prompt \u{201c}{}\u{201d}", other.name));
+                places.push(format!("Prompts › {}", other.name));
             }
         }
         if !places.is_empty() {
@@ -826,25 +826,25 @@ mod tests {
             settings.formatting.custom_instructions.as_deref(),
             Some(&config),
         );
-        assert_eq!(usages[&custom.id], ["Dictation (Custom formatting)"]);
+        assert_eq!(usages[&custom.id], ["Settings › Dictation › Custom"]);
         assert_eq!(
             usages[&meeting.id],
             [
                 "Meetings (when no other instructions are chosen)",
-                "Meetings (default instructions)"
+                "Settings › Meetings › Default instructions"
             ]
         );
         assert_eq!(
             usages[&by_name("Lists").id],
             [
-                "Action \u{201c}Notes\u{201d}",
-                "Prompt \u{201c}My custom formatting\u{201d}"
+                "Actions › Notes",
+                "Prompts › My custom formatting"
             ]
         );
-        assert_eq!(usages[&code.id], ["Profile for code.exe"]);
+        assert_eq!(usages[&code.id], ["Per-app rules › code.exe"]);
         assert_eq!(
             usages[&budget.id],
-            ["Meeting \u{201c}Budget review\u{201d}"]
+            ["Upcoming meetings › Budget review"]
         );
     }
 
